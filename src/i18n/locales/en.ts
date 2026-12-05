@@ -80,6 +80,7 @@ const en = {
     markedCancelled: "Marked as did not take place",
     markedPaid: "Marked as paid",
     markedUnpaid: "Marked as unpaid",
+    markedScheduled: "Moved back to scheduled",
     linkCopied: "Link copied",
     more: "…more",
     collapse: "Collapse",
