@@ -16,6 +16,12 @@ pub struct AppState {
 }
 
 pub fn app_data_dir() -> PathBuf {
+    // Debug/testing escape hatch: point the app at a sandboxed copy of the data.
+    if let Ok(dir) = std::env::var("TUTOR_APP_DATA_DIR") {
+        let dir = PathBuf::from(dir);
+        fs::create_dir_all(&dir).ok();
+        return dir;
+    }
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
     let dir = base.join("TutorApp");
     fs::create_dir_all(&dir).ok();
