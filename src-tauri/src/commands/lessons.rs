@@ -817,6 +817,19 @@ mod tests {
     }
 
     #[test]
+    fn repro_dec4_exception_slot_overlap() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Test");
+        insert_lesson_ex(&conn, "p1", "Test", "2026-10-30T13:00:00.000Z", "scheduled", Some("FREQ=WEEKLY;BYDAY=FR"), None, None);
+        insert_lesson_ex(&conn, "ex_oct30", "Test", "2026-10-30T13:00:00.000Z", "completed", None, Some("p1"), Some("2026-10-30T13:00:00.000Z"));
+        insert_lesson_ex(&conn, "ex_target", "Test", "2026-12-04T13:00:00.000Z", "completed", None, Some("p1"), Some("2026-12-04T13:00:00.000Z"));
+        let start = "2026-12-04T13:00:00.000Z".parse::<DateTime<Utc>>().unwrap();
+        let overlaps = crate::commands::lessons::overlaps::find_overlaps(&conn, start, 60, Some("ex_target")).unwrap();
+        eprintln!("OVERLAPS: {:?}", overlaps.iter().map(|o| (&o.id, &o.student_name, &o.start_at)).collect::<Vec<_>>());
+        assert!(overlaps.is_empty(), "unexpected overlap blocking the save");
+    }
+
+    #[test]
     fn expanded_weekly_generates_frontend_ids() {
         let conn = test_conn();
         insert_student(&conn, "s1", "Ivan");

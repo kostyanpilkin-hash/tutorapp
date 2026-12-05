@@ -80,6 +80,7 @@ const ru = {
     markedCancelled: "Отмечено: не состоялось",
     markedPaid: "Оплата отмечена",
     markedUnpaid: "Оплата снята",
+    markedScheduled: "Возвращено в запланированные",
     linkCopied: "Ссылка скопирована",
     more: "…ещё",
     collapse: "Свернуть",

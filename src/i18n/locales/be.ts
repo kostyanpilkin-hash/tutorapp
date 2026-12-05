@@ -80,6 +80,7 @@ const be = {
     markedCancelled: "Адзначана: не адбылося",
     markedPaid: "Аплата адзначана",
     markedUnpaid: "Аплата знята",
+    markedScheduled: "Варнута ў запланаваныя",
     linkCopied: "Спасылка скапіявана",
     more: "…яшчэ",
     collapse: "Згарнуць",

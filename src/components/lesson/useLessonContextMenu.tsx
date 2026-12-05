@@ -1,6 +1,7 @@
 import {
   CalendarClock,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Pencil,
@@ -90,6 +91,15 @@ export function useLessonContextMenu({ onOpen }: Options) {
         onSelect: () => onOpen(lesson),
       },
       { id: "sep1", label: "", separator: true },
+      {
+        id: "scheduled",
+        label: t("status.scheduled"),
+        icon: <Clock className="h-4 w-4" />,
+        disabled: lesson.status === "scheduled",
+        onSelect: () => {
+          void run(() => setLessonStatus(lesson, "scheduled"), t("today.markedScheduled"));
+        },
+      },
       {
         id: "done",
         label: t("status.completed"),
