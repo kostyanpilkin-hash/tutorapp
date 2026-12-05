@@ -140,6 +140,12 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
   const confirmedRef = useRef<OverlapConflict | null>(null);
   const [session] = useState(createGeneration);
   const sessionRef = useRef(0);
+  // Nested dialogs (scope/payment/picker) count as inside-interactions for a
+  // grace window after they close: Radix otherwise forwards the click that
+  // closed the nested dialog as an outside-dismiss for this dialog, closing
+  // the form in the middle of the save it just triggered.
+  const nestedOpenRef = useRef(false);
+  const nestedCloseAtRef = useRef(0);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [customGroupCosts, setCustomGroupCosts] = useState(false);
 
@@ -307,6 +313,15 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
   useEffect(() => {
     sessionRef.current = session.begin();
   }, [open, lesson?.id, session]);
+
+  useEffect(() => {
+    if (pickerOpen || paymentPromptOpen || scopeOpen) {
+      nestedOpenRef.current = true;
+    } else if (nestedOpenRef.current) {
+      nestedOpenRef.current = false;
+      nestedCloseAtRef.current = Date.now();
+    }
+  }, [pickerOpen, paymentPromptOpen, scopeOpen]);
 
   const applyStudentDefaults = (ids: string[]) => {
     const picked = allStudents.filter((s) => ids.includes(s.id));
@@ -618,7 +633,8 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
   return (
     <>
       <Dialog open={open} onOpenChange={(v) => {
-        if (!v && !pickerOpen && !paymentPromptOpen && !scopeOpen) onClose();
+        const nestedActive = nestedOpenRef.current || Date.now() - nestedCloseAtRef.current < 500;
+        if (!v && !nestedActive) onClose();
       }}>
         <DialogContent className="max-h-[90vh] max-w-xl overflow-hidden p-0">
           <div className="relative flex max-h-[90vh] flex-col">
