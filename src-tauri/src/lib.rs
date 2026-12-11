@@ -67,6 +67,7 @@ pub fn run() {
             get_finance_report,
             get_debt_lessons,
             mark_debt_paid,
+            set_debt_archived,
             get_students,
             get_student,
             create_student,

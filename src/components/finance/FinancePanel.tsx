@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays, addMonths, addYears, format } from "date-fns";
 import { ru, enUS, be as beLocale } from "date-fns/locale";
 import type { FinancePeriod } from "@/types/lesson";
@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { formatMoney, numberLocaleFromLang, sortCurrencies } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/stores/toastStore";
+import { useContextMenu } from "@/components/ui/context-menu";
 
 const locales = { ru, en: enUS, be: beLocale };
 
@@ -72,21 +73,44 @@ function DebtsList({
   locale,
   payingDebt,
   onMarkPaid,
+  onSetArchived,
   t,
 }: {
   debts: DebtEntry[];
   locale: string;
   payingDebt: string | null;
   onMarkPaid: (debt: DebtEntry) => void;
+  onSetArchived: (debt: DebtEntry, archived: boolean) => void;
   t: ReturnType<typeof useTranslation>["t"];
 }) {
+  const { open: openMenu } = useContextMenu();
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const visible = debts.filter((d) => !d.debtArchived);
+  const archived = debts.filter((d) => d.debtArchived);
+
+  const debtMenuItems = (debt: DebtEntry) => {
+    const isArchived = debt.debtArchived;
+    return [
+      {
+        id: "archive",
+        label: isArchived ? t("finance.unarchiveDebt") : t("finance.archiveDebt"),
+        icon: isArchived ? (
+          <ArchiveRestore className="h-4 w-4" />
+        ) : (
+          <Archive className="h-4 w-4" />
+        ),
+        onSelect: () => onSetArchived(debt, !isArchived),
+      },
+    ];
+  };
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
-    count: debts.length,
+    count: visible.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 37,
     overscan: 10,
-    getItemKey: (index) => `${debts[index].lessonId}-${debts[index].studentId}`,
+    getItemKey: (index) => `${visible[index].lessonId}-${visible[index].studentId}`,
   });
   const virtualItems = virtualizer.getVirtualItems();
   const padTop = virtualItems.length ? virtualItems[0].start : 0;
@@ -95,9 +119,17 @@ function DebtsList({
     : 0;
 
   const totals = new Map<string, number>();
-  for (const d of debts) {
+  for (const d of visible) {
     totals.set(d.currency, (totals.get(d.currency) ?? 0) + d.cost);
   }
+  const archivedTotals = new Map<string, number>();
+  for (const d of archived) {
+    archivedTotals.set(d.currency, (archivedTotals.get(d.currency) ?? 0) + d.cost);
+  }
+  const archivedTotalItems = sortCurrencies([...archivedTotals.keys()]).map((currency) => ({
+    currency,
+    amount: archivedTotals.get(currency)!,
+  }));
   const totalItems = sortCurrencies([...totals.keys()]).map((currency) => ({
     currency,
     amount: totals.get(currency)!,
@@ -117,7 +149,7 @@ function DebtsList({
           </div>
         )}
       </div>
-      {debts.length === 0 ? (
+      {visible.length === 0 ? (
         <div className="py-6 text-center">
           <p className="font-display text-base font-semibold">{t("finance.debtsEmpty")}</p>
         </div>
@@ -141,13 +173,14 @@ function DebtsList({
                 </tr>
               )}
               {virtualItems.map((vi) => {
-                const d = debts[vi.index];
+                const d = visible[vi.index];
                 return (
                 <tr
                   key={vi.key}
                   data-index={vi.index}
                   ref={virtualizer.measureElement}
                   className="border-b border-border/50"
+                  onContextMenu={(e) => openMenu(e, debtMenuItems(d))}
                 >
                   <td className="py-2 pr-4 text-muted-foreground">
                     {format(new Date(d.startAt), "dd.MM.yyyy HH:mm")}
@@ -179,6 +212,62 @@ function DebtsList({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+      {archived.length > 0 && (
+        <div className="mt-3 border-t border-border/50 pt-2">
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            onClick={() => setArchivedOpen((v) => !v)}
+          >
+            <ChevronDown
+              className={cn("h-4 w-4 transition-transform", !archivedOpen && "-rotate-90")}
+            />
+            <span className="font-medium">
+              {t("finance.archivedDebts")} ({archived.length})
+            </span>
+            <span className="ml-auto flex gap-3">
+              {archivedTotalItems.map((item) => (
+                <span key={item.currency} className="font-semibold text-amber-600/70 tabular-nums">
+                  {formatMoney(item.amount, item.currency, locale)}
+                </span>
+              ))}
+            </span>
+          </button>
+          {archivedOpen && (
+            <table className="mt-1 w-full text-sm text-muted-foreground">
+              <tbody>
+                {archived.map((d) => (
+                  <tr
+                    key={`${d.lessonId}-${d.studentId}`}
+                    className="border-b border-border/30"
+                    onContextMenu={(e) => openMenu(e, debtMenuItems(d))}
+                  >
+                    <td className="py-2 pr-4">
+                      {format(new Date(d.startAt), "dd.MM.yyyy HH:mm")}
+                    </td>
+                    <td className="py-2 pr-4 font-medium">{d.studentName}</td>
+                    <td className="py-2 pr-4">{d.subject || "—"}</td>
+                    <td className="py-2 pr-4">{t(`status.${d.status}`, d.status)}</td>
+                    <td className="py-2 pr-4 font-semibold text-amber-600/70 tabular-nums">
+                      {formatMoney(d.cost, d.currency, locale)}
+                    </td>
+                    <td className="py-2 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onMarkPaid(d)}
+                        disabled={payingDebt === `${d.lessonId}-${d.studentId}`}
+                      >
+                        {t("finance.paid")}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>
@@ -227,6 +316,12 @@ export function FinancePanel() {
     },
     onSettled: () => invalidateAppData(queryClient),
   });
+  const archiveMutation = useMutation({
+    mutationFn: ({ debt, archived }: { debt: DebtEntry; archived: boolean }) =>
+      api.setDebtArchived(debt.lessonId, debt.studentId, archived),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.finance.debts() }),
+  });
+
   const payingDebt =
     payMutation.isPending && payMutation.variables
       ? `${payMutation.variables.lessonId}-${payMutation.variables.studentId}`
@@ -305,6 +400,7 @@ export function FinancePanel() {
           locale={numberLocale}
           payingDebt={payingDebt}
           onMarkPaid={(debt) => payMutation.mutate(debt)}
+          onSetArchived={(debt, archived) => archiveMutation.mutate({ debt, archived })}
           t={t}
         />
       ) : tab === "details" ? (

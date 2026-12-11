@@ -197,6 +197,9 @@ export const api = {
   markDebtPaid: (lessonId: string, studentId: string) =>
     call(() => invoke<void>("mark_debt_paid", { lessonId, studentId })),
 
+  setDebtArchived: (lessonId: string, studentId: string, archived: boolean) =>
+    call(() => invoke<void>("set_debt_archived", { lessonId, studentId, archived })),
+
   getStudentPhotoDataUrl: (path: string) =>
     call(() => invoke<string>("get_student_photo_data_url", { path }), { silent: true }),
 };

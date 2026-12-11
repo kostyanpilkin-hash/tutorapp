@@ -647,6 +647,67 @@ pub(crate) fn mark_debt_paid_conn(
 }
 
 #[tauri::command]
+pub fn set_debt_archived(
+    state: tauri::State<AppState>,
+    lesson_id: String,
+    student_id: String,
+    archived: bool,
+) -> Result<(), String> {
+    state
+        .pool
+        .with_conn(|conn| set_debt_archived_conn(conn, &lesson_id, &student_id, archived))
+}
+
+pub(crate) fn set_debt_archived_conn(
+    conn: &Connection,
+    lesson_id: &str,
+    student_id: &str,
+    archived: bool,
+) -> Result<(), String> {
+    {
+        conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+        let result = (|| -> Result<(), String> {
+            let updated = conn
+                .execute(
+                    "UPDATE lesson_students SET debt_archived = ?3
+                     WHERE lesson_id = ?1 AND student_id = ?2",
+                    params![lesson_id, student_id, archived as i64],
+                )
+                .map_err(|e| e.to_string())?;
+            if updated == 0 {
+                return Err("Занятие или ученик не найдены".to_string());
+            }
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT s.name FROM students s WHERE s.id = ?1",
+                    params![student_id],
+                    |r| r.get(0),
+                )
+                .ok();
+            super::lessons::log_activity(
+                conn,
+                "finance",
+                if archived { "debt_archived" } else { "debt_restored" },
+                Some(student_id),
+                name.as_deref(),
+                Some("debt_archived"),
+                Some(if archived { "visible" } else { "archived" }),
+                Some(if archived { "archived" } else { "visible" }),
+                Some(lesson_id),
+            );
+            Ok(())
+        })();
+        match result {
+            Ok(()) => conn.execute_batch("COMMIT").map_err(|e| e.to_string()),
+            Err(error) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+}
+
+#[tauri::command]
 pub fn get_debt_lessons(
     state: tauri::State<AppState>,
 ) -> Result<Vec<DebtEntry>, String> {
@@ -659,7 +720,8 @@ pub(crate) fn debt_lessons(conn: &Connection) -> Result<Vec<DebtEntry>, String> 
             .prepare(
                 "SELECT l.id, s.id, s.name, l.subject, l.start_at, l.status,
                         COALESCE(ls.cost, l.cost) AS cost,
-                        COALESCE(NULLIF(ls.currency, ''), NULLIF(l.currency, ''), 'USD') AS currency
+                        COALESCE(NULLIF(ls.currency, ''), NULLIF(l.currency, ''), 'USD') AS currency,
+                        COALESCE(ls.debt_archived, 0) != 0 AS debt_archived
                  FROM lessons l
                  INNER JOIN lesson_students ls ON ls.lesson_id = l.id
                  INNER JOIN students s ON s.id = ls.student_id
@@ -681,6 +743,7 @@ pub(crate) fn debt_lessons(conn: &Connection) -> Result<Vec<DebtEntry>, String> 
                     status: row.get(5)?,
                     cost: row.get(6)?,
                     currency: row.get(7)?,
+                    debt_archived: row.get(8)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -859,6 +922,73 @@ mod tests {
         assert_eq!(debts.len(), 1);
         assert!((debts[0].cost - 20.0).abs() < 1e-9);
         assert_eq!(debts[0].currency, "USD");
+    }
+
+    #[test]
+    fn set_debt_archived_roundtrip() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Ivan");
+        insert_lesson(
+            &conn,
+            "l1",
+            "2026-03-10T10:00:00Z",
+            "completed",
+            "unpaid",
+            Some(20.0),
+            "USD",
+            &[("s1", None, "", "unpaid")],
+        );
+        // New debts are visible; the row is always returned so totals still count it.
+        let debts = debt_lessons(&conn).unwrap();
+        assert_eq!(debts.len(), 1);
+        assert!(!debts[0].debt_archived);
+
+        set_debt_archived_conn(&conn, "l1", "s1", true).unwrap();
+        let debts = debt_lessons(&conn).unwrap();
+        assert_eq!(debts.len(), 1, "архивный долг остаётся в выборке — суммы считают всё");
+        assert!(debts[0].debt_archived);
+
+        set_debt_archived_conn(&conn, "l1", "s1", false).unwrap();
+        assert!(!debt_lessons(&conn).unwrap()[0].debt_archived);
+
+        let logged: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM activity_log WHERE action IN ('debt_archived', 'debt_restored')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 2);
+    }
+
+    #[test]
+    fn set_debt_archived_missing_pair_errors() {
+        let conn = test_conn();
+        assert!(set_debt_archived_conn(&conn, "nope", "nope", true).is_err());
+    }
+
+    /// Групповое занятие: архивирование долга одного ученика не трогает другого.
+    #[test]
+    fn archive_is_per_student_in_group_lesson() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Ivan");
+        insert_student(&conn, "s2", "Petr");
+        insert_lesson(
+            &conn,
+            "l1",
+            "2026-03-10T10:00:00Z",
+            "completed",
+            "unpaid",
+            Some(20.0),
+            "USD",
+            &[("s1", None, "", "unpaid"), ("s2", None, "", "unpaid")],
+        );
+        set_debt_archived_conn(&conn, "l1", "s1", true).unwrap();
+        let debts = debt_lessons(&conn).unwrap();
+        let by_student: std::collections::HashMap<_, _> =
+            debts.iter().map(|d| (d.student_id.as_str(), d.debt_archived)).collect();
+        assert!(by_student["s1"]);
+        assert!(!by_student["s2"]);
     }
 
     #[test]

@@ -278,4 +278,5 @@ pub struct DebtEntry {
     pub status: String,
     pub cost: f64,
     pub currency: String,
+    pub debt_archived: bool,
 }

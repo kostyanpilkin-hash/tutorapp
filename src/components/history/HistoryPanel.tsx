@@ -3,17 +3,19 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Calendar,
-  History,
-  Plus,
-  Trash2,
+  Archive,
+  ArchiveRestore,
   ArrowRightLeft,
+  Calendar,
   CheckCircle,
   CreditCard,
-  User,
+  History,
+  Plus,
   Settings,
-  Wallet,
+  Trash2,
   Undo2,
+  User,
+  Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { keys, invalidateAppData } from "@/lib/queryKeys";
@@ -35,6 +37,8 @@ const ACTION_ICONS: Record<string, typeof Calendar> = {
   status_changed: CheckCircle,
   payment_changed: CreditCard,
   debt_paid: Wallet,
+  debt_archived: Archive,
+  debt_restored: ArchiveRestore,
   prepaid_applied: CreditCard,
   settings_changed: Settings,
   archived: User,
