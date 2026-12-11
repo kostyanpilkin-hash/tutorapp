@@ -506,6 +506,9 @@ fn debts_message(t: &T, conn: &Connection) -> Result<String, String> {
     // Exactly the Finance → Debts list, grouped per student and currency.
     let mut grouped: std::collections::BTreeMap<(String, String), (i64, f64)> = std::collections::BTreeMap::new();
     for d in crate::commands::finance::debt_lessons(conn)? {
+        if d.debt_archived {
+            continue;
+        }
         let e = grouped.entry((d.student_name, d.currency)).or_insert((0, 0.0));
         e.0 += 1;
         e.1 += d.cost;
