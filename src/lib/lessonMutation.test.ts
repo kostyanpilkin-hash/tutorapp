@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildParticipantInputs, templateParticipants, type ParticipantDraft } from "./lessonMutation";
+import { buildParticipantInputs, sameLessonInput, templateParticipants, type ParticipantDraft } from "./lessonMutation";
+import { lessonToInput, type LessonInput } from "@/types/lesson";
 import type { Lesson, LessonStudent } from "@/types/lesson";
 
 function member(studentId: string, cost: number | null, currency: string | null, paymentStatus: string): LessonStudent {
-  return { studentId, name: studentId, cost, currency, paymentStatus, color: null, timezone: null, lessonNote: "" };
+  return { studentId, name: studentId, cost, currency, paymentStatus, color: null, timezone: null, lessonNote: "", paidViaPrepaid: false };
 }
 
 function lesson(students: LessonStudent[], extra: Partial<Lesson> = {}): Lesson {
@@ -111,5 +112,69 @@ describe("buildParticipantInputs", () => {
       { studentId: "A", cost: null, currency: null, paymentStatus: null },
       { studentId: "B", cost: null, currency: null, paymentStatus: null },
     ]);
+  });
+});
+describe("sameLessonInput", () => {
+  const base = lesson([member("A", 100, "USD", "unpaid"), member("B", 80, "USD", "paid")], {
+    notes: "hello",
+    reminders: [{ id: "r1", lessonId: "l1", minutesBefore: 60 }],
+  });
+  const input = (): LessonInput => lessonToInput(base);
+
+  it("identical_inputs_are_equal", () => {
+    expect(sameLessonInput(input(), input())).toBe(true);
+  });
+
+  it("student_and_reminder_order_does_not_matter", () => {
+    const a = input();
+    const b = input();
+    b.students = [...b.students].reverse();
+    b.reminders = [30, 60];
+    a.reminders = [60, 30];
+    expect(sameLessonInput(a, b)).toBe(true);
+  });
+
+  it("notes_change_is_detected", () => {
+    const b = input();
+    b.notes = "changed";
+    expect(sameLessonInput(input(), b)).toBe(false);
+  });
+
+  it("status_change_is_detected", () => {
+    const b = input();
+    b.status = "cancelled";
+    expect(sameLessonInput(input(), b)).toBe(false);
+  });
+
+  it("cost_change_is_detected", () => {
+    const b = input();
+    b.cost = 999;
+    expect(sameLessonInput(input(), b)).toBe(false);
+  });
+
+  it("participant_payment_change_is_detected", () => {
+    const b = input();
+    b.students = b.students.map((s) => (s.studentId === "A" ? { ...s, paymentStatus: "paid" } : s));
+    expect(sameLessonInput(input(), b)).toBe(false);
+  });
+
+  it("removed_participant_is_detected", () => {
+    const b = input();
+    b.students = b.students.filter((s) => s.studentId !== "B");
+    expect(sameLessonInput(input(), b)).toBe(false);
+  });
+
+  it("same_instant_in_different_iso_form_is_equal", () => {
+    const b = input();
+    b.startAt = new Date(base.startAt).toISOString();
+    expect(sameLessonInput(input(), b)).toBe(true);
+  });
+
+  it("null_cost_ignores_currency_diff", () => {
+    const free = lesson([member("A", null, null, "unpaid")], { cost: null, currency: null });
+    const a = lessonToInput(free);
+    const b = lessonToInput(free);
+    b.currency = "EUR";
+    expect(sameLessonInput(a, b)).toBe(true);
   });
 });

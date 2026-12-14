@@ -40,6 +40,7 @@ const ACTION_ICONS: Record<string, typeof Calendar> = {
   debt_archived: Archive,
   debt_restored: ArchiveRestore,
   prepaid_applied: CreditCard,
+  prepaid_refunded: CreditCard,
   settings_changed: Settings,
   archived: User,
 };

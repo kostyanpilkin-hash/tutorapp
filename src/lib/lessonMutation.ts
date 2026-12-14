@@ -1,4 +1,4 @@
-import type { Lesson, LessonStudentInput, PaymentStatus } from "@/types/lesson";
+import type { Lesson, LessonInput, LessonStudentInput, PaymentStatus } from "@/types/lesson";
 
 export interface ParticipantDraft {
   selectedIds: string[];
@@ -56,4 +56,35 @@ export function buildParticipantInputs(draft: ParticipantDraft, original: Lesson
  */
 export function templateParticipants(students: LessonStudentInput[]): LessonStudentInput[] {
   return students.map((s) => ({ ...s, paymentStatus: null }));
+}
+
+/**
+ * Deep equality of two lesson inputs, order-insensitive for participants
+ * and reminders. Used to detect "nothing about the lesson itself changed"
+ * (e.g. only the student-profile notes edited) — then the series write and
+ * the scope question can be skipped entirely. Conservative: any doubt
+ * resolves to "different" so a real edit is never silently dropped.
+ */
+export function sameLessonInput(a: LessonInput, b: LessonInput): boolean {
+  const norm = (v: string | null | undefined) => v ?? null;
+  if (a.subject !== b.subject) return false;
+  if (new Date(a.startAt).getTime() !== new Date(b.startAt).getTime()) return false;
+  if (a.durationMinutes !== b.durationMinutes) return false;
+  if ((a.cost ?? null) !== (b.cost ?? null)) return false;
+  if ((a.cost ?? null) != null && norm(a.currency) !== norm(b.currency)) return false;
+  if (norm(a.link) !== norm(b.link)) return false;
+  if (a.notes !== b.notes) return false;
+  if (a.materials !== b.materials) return false;
+  if (norm(a.materialsLink) !== norm(b.materialsLink)) return false;
+  if (a.status !== b.status) return false;
+  if (a.paymentStatus !== b.paymentStatus) return false;
+  if (norm(a.recurrenceRule) !== norm(b.recurrenceRule)) return false;
+  const studentsOf = (x: LessonInput) =>
+    [...x.students]
+      .sort((p, q) => p.studentId.localeCompare(q.studentId))
+      .map((s) => `${s.studentId}|${s.cost ?? ""}|${s.currency ?? ""}|${s.paymentStatus ?? ""}`);
+  if (studentsOf(a).join(";") !== studentsOf(b).join(";")) return false;
+  const remindersOf = (x: LessonInput) => [...x.reminders].sort((p, q) => p - q).join(",");
+  if (remindersOf(a) !== remindersOf(b)) return false;
+  return true;
 }

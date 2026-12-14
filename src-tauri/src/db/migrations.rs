@@ -134,6 +134,11 @@ pub fn run(conn: &Connection) -> Result<(), String> {
         [],
     );
 
+    let _ = conn.execute(
+        "ALTER TABLE lesson_students ADD COLUMN paid_via_prepaid INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+
     migrate_reminder_snoozes(conn)?;
 
     migrate_v3_students(conn)?;
