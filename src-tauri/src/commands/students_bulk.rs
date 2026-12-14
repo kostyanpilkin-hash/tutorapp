@@ -231,6 +231,7 @@ pub fn apply_prepaid_lessons(
                 "SELECT ls.lesson_id FROM lesson_students ls
                  JOIN lessons l ON l.id = ls.lesson_id
                  WHERE ls.student_id = ?1 AND ls.payment_status = 'unpaid'
+                 AND l.status IN ('completed', 'no_show')
                  ORDER BY l.start_at ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -245,7 +246,7 @@ pub fn apply_prepaid_lessons(
         let applied = ids.len() as i64;
         for lesson_id in &ids {
             conn.execute(
-                "UPDATE lesson_students SET payment_status = 'paid'
+                "UPDATE lesson_students SET payment_status = 'paid', paid_via_prepaid = 1
                  WHERE lesson_id = ?1 AND student_id = ?2",
                 params![lesson_id, student_id],
             )

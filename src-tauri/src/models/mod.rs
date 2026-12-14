@@ -25,6 +25,8 @@ pub struct LessonStudent {
     pub timezone: Option<String>,
     #[serde(default)]
     pub lesson_note: String,
+    #[serde(default)]
+    pub paid_via_prepaid: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

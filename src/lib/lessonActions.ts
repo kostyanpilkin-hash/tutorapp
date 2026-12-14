@@ -1,5 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import i18n from "@/i18n";
 import { api } from "@/lib/api";
+import { useToastStore } from "@/stores/toastStore";
 import { isRecurrenceInstance, parentLessonId } from "@/lib/recurrence";
 import type { Lesson, LessonInput, LessonStatus, PaymentStatus } from "@/types/lesson";
 import { lessonToInput } from "@/types/lesson";
@@ -31,6 +33,31 @@ export function overlapExcludeId(
   return lesson.id;
 }
 
+/**
+ * Тосты об авто-списании предоплаты: сравнивает флаги paidViaPrepaid до
+ * записи и в сохранённых уроках. Вызывать после invalidateAppData, чтобы
+ * баланс в карточке ученика уже обновился.
+ */
+export async function notifyPrepaidConsumption(before: Lesson | null, savedLessons: Lesson[]): Promise<void> {
+  const beforeFlagged = new Set(
+    (before?.students ?? []).filter((s) => s.paidViaPrepaid).map((s) => s.studentId),
+  );
+  const consumed = new Map<string, string>();
+  for (const l of savedLessons) {
+    for (const s of l.students) {
+      if (s.paidViaPrepaid && !beforeFlagged.has(s.studentId)) {
+        consumed.set(s.studentId, s.name);
+      }
+    }
+  }
+  for (const [studentId, name] of consumed) {
+    const fresh = await api.getStudent(studentId).catch(() => null);
+    useToastStore.getState().success(
+      i18n.t("lesson.prepaidConsumed", { name, count: fresh?.paidLessons ?? 0 }),
+    );
+  }
+}
+
 export async function persistLessonChange(
   lesson: Lesson,
   patch: Partial<LessonInput>,
@@ -49,6 +76,7 @@ export async function persistLessonChange(
       })
     : await api.updateLesson(lesson.id, { ...base, ...patch, force });
   await invalidateAppData(queryClient);
+  await notifyPrepaidConsumption(lesson, [saved]);
   return saved;
 }
 

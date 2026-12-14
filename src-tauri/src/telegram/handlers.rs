@@ -772,6 +772,7 @@ fn apply_action(conn: &Connection, occ_id: &str, action: &str) -> Result<Option<
         }
         _ => return Ok(None),
     }
+    crate::commands::lessons::reconcile_prepaid(conn, &row_id, &[])?;
     Ok(Some((row_id, name)))
 }
 

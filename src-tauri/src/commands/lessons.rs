@@ -19,9 +19,10 @@ pub(crate) use overlaps::{
 pub use overlaps::check_overlaps;
 pub(crate) use repo::{
     delete_lesson_cascade, insert_reminders, lesson_display_name, lesson_display_names,
-    load_lesson_by_id, resolve_lesson_color, row_to_lesson,
+    load_lesson_by_id, reconcile_prepaid, resolve_lesson_color, row_to_lesson,
     save_lesson_students, student_names,
 };
+use repo::prepaid_flagged_students;
 
 const LESSON_SELECT: &str = "SELECT id, student_name, subject, start_at, duration_minutes, cost, currency, link, notes, materials, materials_link, status, payment_status, recurrence_rule, recurrence_parent_id, recurrence_instance_date, color, created_at, updated_at";
 #[tauri::command]
@@ -238,6 +239,7 @@ pub fn create_lesson(
                     ],
                 )
                 .map_err(|e| e.to_string())?;
+                let pre_flagged = prepaid_flagged_students(conn, &keep_id);
                 save_lesson_students(
                     conn,
                     &keep_id,
@@ -247,6 +249,7 @@ pub fn create_lesson(
                     &input.payment_status,
                 )?;
                 insert_reminders(conn, &keep_id, &input.reminders)?;
+                reconcile_prepaid(conn, &keep_id, &pre_flagged)?;
                 Ok(Some(keep_id))
             })();
             match result {
@@ -306,6 +309,7 @@ pub fn create_lesson(
                 &input.payment_status,
             )?;
             insert_reminders(conn, &id, &input.reminders)?;
+            reconcile_prepaid(conn, &id, &[])?;
             if let Some(parent_id) = input.recurrence_parent_id.as_deref() {
                 // Instance override of a series slot: diff against the parent template
                 // (the slot's own start is its instance date).
@@ -461,6 +465,7 @@ pub fn update_lesson(
                 ],
             )
             .map_err(|e| e.to_string())?;
+            let pre_flagged = prepaid_flagged_students(conn, &id);
             save_lesson_students(
                 conn,
                 &id,
@@ -472,6 +477,7 @@ pub fn update_lesson(
             conn.execute("DELETE FROM reminders WHERE lesson_id = ?1", params![id])
                 .map_err(|e| e.to_string())?;
             insert_reminders(conn, &id, &input.reminders)?;
+            reconcile_prepaid(conn, &id, &pre_flagged)?;
             let logged = old.as_ref().is_some_and(|(s, p, st)| {
                 log_lesson_diff(
                     conn, &id, &student_name,
@@ -653,6 +659,7 @@ pub fn update_lesson_status(
                 Some(&status),
                 None,
             );
+            reconcile_prepaid(conn, &id, &[])?;
             Ok(())
         })();
         match result {
@@ -1471,5 +1478,180 @@ mod tests {
             }));
         }
         std::fs::write(&out_path, serde_json::to_string_pretty(&dump).unwrap()).unwrap();
+    }
+
+    // --- reconcile_prepaid ---
+
+    fn link_student(conn: &Connection, lesson_id: &str, student_id: &str, payment: &str, flag: bool) {
+        conn.execute(
+            "INSERT INTO lesson_students (lesson_id, student_id, cost, payment_status, paid_via_prepaid)
+             VALUES (?1, ?2, 10.0, ?3, ?4)",
+            params![lesson_id, student_id, payment, flag as i64],
+        )
+        .unwrap();
+    }
+
+    fn set_balance(conn: &Connection, student_id: &str, n: i64) {
+        conn.execute(
+            "UPDATE students SET paid_lessons = ?2 WHERE id = ?1",
+            params![student_id, n],
+        )
+        .unwrap();
+    }
+
+    fn balance(conn: &Connection, student_id: &str) -> i64 {
+        conn.query_row(
+            "SELECT paid_lessons FROM students WHERE id = ?1",
+            params![student_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    fn share_state(conn: &Connection, lesson_id: &str, student_id: &str) -> (String, bool) {
+        conn.query_row(
+            "SELECT payment_status, paid_via_prepaid FROM lesson_students WHERE lesson_id = ?1 AND student_id = ?2",
+            params![lesson_id, student_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn reconcile_consumes_prepaid_on_terminal_unpaid() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "unpaid", false);
+        set_balance(&conn, "s1", 2);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (payment, flag) = share_state(&conn, "l1", "s1");
+        assert_eq!(payment, "paid");
+        assert!(flag);
+        assert_eq!(balance(&conn, "s1"), 1);
+        let lesson_payment: String = conn
+            .query_row("SELECT payment_status FROM lessons WHERE id = 'l1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lesson_payment, "paid");
+    }
+
+    #[test]
+    fn reconcile_no_consume_without_balance() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "unpaid", false);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (payment, flag) = share_state(&conn, "l1", "s1");
+        assert_eq!(payment, "unpaid");
+        assert!(!flag);
+    }
+
+    #[test]
+    fn reconcile_no_consume_on_manual_payment() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "paid", false);
+        set_balance(&conn, "s1", 3);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (_, flag) = share_state(&conn, "l1", "s1");
+        assert!(!flag);
+        assert_eq!(balance(&conn, "s1"), 3);
+    }
+
+    #[test]
+    fn reconcile_refunds_on_revert_to_scheduled() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "scheduled");
+        link_student(&conn, "l1", "s1", "paid", true);
+        set_balance(&conn, "s1", 1);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (payment, flag) = share_state(&conn, "l1", "s1");
+        assert_eq!(payment, "unpaid");
+        assert!(!flag);
+        assert_eq!(balance(&conn, "s1"), 2);
+    }
+
+    #[test]
+    fn reconcile_refunds_on_payment_strip() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "unpaid", true);
+        set_balance(&conn, "s1", 0);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (_, flag) = share_state(&conn, "l1", "s1");
+        assert!(!flag);
+        assert_eq!(balance(&conn, "s1"), 1);
+    }
+
+    #[test]
+    fn reconcile_stable_when_terminal_paid_flagged() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "no_show");
+        link_student(&conn, "l1", "s1", "paid", true);
+        set_balance(&conn, "s1", 2);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (payment, flag) = share_state(&conn, "l1", "s1");
+        assert_eq!(payment, "paid");
+        assert!(flag);
+        assert_eq!(balance(&conn, "s1"), 2);
+    }
+
+    #[test]
+    fn reconcile_refunds_removed_student() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_student(&conn, "s2", "Bob");
+        insert_lesson(&conn, "l1", "Alice", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "paid", true);
+        set_balance(&conn, "s1", 0);
+        // s2 был удалён из занятия при правке — строки уже нет
+        set_balance(&conn, "s2", 0);
+
+        reconcile_prepaid(&conn, "l1", &["s2".to_string()]).unwrap();
+
+        assert_eq!(balance(&conn, "s2"), 1);
+        // s1 не тронут — стабильное состояние
+        assert_eq!(balance(&conn, "s1"), 0);
+    }
+
+    #[test]
+    fn reconcile_group_lesson_per_student() {
+        let conn = test_conn();
+        insert_student(&conn, "s1", "Alice");
+        insert_student(&conn, "s2", "Bob");
+        insert_lesson(&conn, "l1", "Alice, Bob", "2025-01-10T10:00:00Z", 60, "completed");
+        link_student(&conn, "l1", "s1", "unpaid", false);
+        link_student(&conn, "l1", "s2", "unpaid", false);
+        set_balance(&conn, "s1", 1);
+
+        reconcile_prepaid(&conn, "l1", &[]).unwrap();
+
+        let (p1, f1) = share_state(&conn, "l1", "s1");
+        let (p2, f2) = share_state(&conn, "l1", "s2");
+        assert_eq!((p1.as_str(), f1), ("paid", true));
+        assert_eq!((p2.as_str(), f2), ("unpaid", false));
+        assert_eq!(balance(&conn, "s1"), 0);
+        // Уровень занятия — unpaid, пока Bob не оплатил
+        let lesson_payment: String = conn
+            .query_row("SELECT payment_status FROM lessons WHERE id = 'l1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lesson_payment, "unpaid");
     }
 }

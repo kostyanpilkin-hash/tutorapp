@@ -9,7 +9,8 @@ import { CURRENCIES } from "@/lib/money";
 import { formatTimeInTimezone } from "@/lib/contacts";
 import { parseLocalDateTime, realLessonId, isRecurrenceInstance, parentLessonId, WEEKLY_RULE, buildWeeklyRule, parseByday, parseUntil, parseCount } from "@/lib/recurrence";
 import { hrefFor, textHasLinks } from "@/lib/linkify";
-import { buildParticipantInputs, templateParticipants } from "@/lib/lessonMutation";
+import { buildParticipantInputs, sameLessonInput, templateParticipants } from "@/lib/lessonMutation";
+import { notifyPrepaidConsumption } from "@/lib/lessonActions";
 import { lessonEnd } from "@/lib/timeInput";
 import { conflictFor, createGeneration, mayForce, overlapKey, singleFlight, type OverlapConflict, type OverlapPayload } from "@/lib/dialogOperation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -412,8 +413,15 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
       confirmedRef.current = null;
       setConflict({ key: overlapKey(payload), names, confirmed: false, scope });
     };
+    const scheduleUnchanged = lesson != null
+      && new Date(input.startAt).getTime() === new Date(lesson.startAt).getTime()
+      && input.durationMinutes === lesson.durationMinutes
+      && (input.recurrenceRule ?? null) === (lesson.recurrenceRule ?? null);
     if (mayForce(confirmedRef.current, payload)) {
       input.force = true;
+    } else if (scheduleUnchanged) {
+      // Время/длительность/правило не менялись — занятие не переехало,
+      // пересечения не могли появиться: не проверяем (как backend в update_lesson).
     } else {
       const excludeId = !lesson
         ? undefined
@@ -429,6 +437,7 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
       setConflict(null);
     }
 
+    const savedLessons: Lesson[] = [];
     try {
       if (lesson) {
         const id = realLessonId(lesson.id);
@@ -438,22 +447,22 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
         if (scope === "this" && (lesson.recurrenceRule || isRecurrenceInstance(lesson))) {
           if (lesson.recurrenceParentId && !lesson.id.includes("::")) {
             // Уже материализованная exception-строка — это обновление, не создание.
-            await api.updateLesson(lesson.id, input);
+            savedLessons.push(await api.updateLesson(lesson.id, input));
           } else {
-            await api.createLesson({
+            savedLessons.push(await api.createLesson({
               ...input,
               recurrenceRule: null,
               recurrenceParentId: parentId,
               recurrenceInstanceDate: instanceDate,
-            });
+            }));
           }
         } else if (scope === "thisAndFuture" && (lesson.recurrenceRule || isRecurrenceInstance(lesson))) {
-          await api.splitLessonSeries(
+          savedLessons.push(await api.splitLessonSeries(
             parentId,
             instanceDate,
             { ...input, students: templateParticipants(input.students), recurrenceParentId: null, recurrenceInstanceDate: null },
             recurrenceTouched ? buildRecurrenceRule() : null,
-          );
+          ));
         } else if (scope === "all" && (lesson.recurrenceRule || isRecurrenceInstance(lesson))) {
           const parent = await api.getLesson(parentId);
           // Keep series anchor date; apply new time-of-day from the form.
@@ -470,28 +479,28 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
           if (dayDelta !== 0) {
             parentStart.setDate(parentStart.getDate() + dayDelta);
           }
-          await api.updateLesson(parentId, {
+          savedLessons.push(await api.updateLesson(parentId, {
             ...input,
             students: templateParticipants(input.students),
             startAt: parentStart.toISOString(),
             recurrenceRule: input.recurrenceRule || parent.recurrenceRule || WEEKLY_RULE,
             recurrenceParentId: null,
             recurrenceInstanceDate: null,
-          });
+          }));
         } else if (isRecurrenceInstance(lesson) && !lesson.recurrenceParentId) {
-          await api.createLesson({
+          savedLessons.push(await api.createLesson({
             ...input,
             recurrenceRule: null,
             recurrenceParentId: parentId,
             recurrenceInstanceDate: instanceDate,
-          });
+          }));
         } else if (lesson.recurrenceParentId) {
-          await api.updateLesson(lesson.id, input);
+          savedLessons.push(await api.updateLesson(lesson.id, input));
         } else {
-          await api.updateLesson(id, input);
+          savedLessons.push(await api.updateLesson(id, input));
         }
       } else {
-        await api.createLesson(input);
+        savedLessons.push(await api.createLesson(input));
       }
     } catch (e) {
       const names = overlapNamesFromError(e);
@@ -513,6 +522,7 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
     } catch {
       useToastStore.getState().error(t("lesson.savedRefreshFailed"));
     }
+    await notifyPrepaidConsumption(lesson ?? null, savedLessons);
     if (!live()) return;
     onSaved();
     onClose();
@@ -533,13 +543,37 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
 
   const save = async (scope?: RecurrenceEditScope) => {
     if (!timeValid || saveFlight.isRunning()) return;
+    // Ни одно поле занятия не изменилось (типично: правка только общей
+    // заметки ученика) — серию не трогаем, область не спрашиваем,
+    // пересечения не проверяем: просто обновляем профиль и закрываемся.
+    if (lesson && sameLessonInput(lessonToInput(lesson), buildInput())) {
+      await saveFlight(async () => {
+        for (const s of selectedStudents) {
+          const next = lessonNotesDraft[s.id] ?? s.notes ?? "";
+          if (next === (s.notes ?? "")) continue;
+          await api.updateStudent(s.id, { ...studentToInput(s), notes: next }).catch(() => undefined);
+        }
+        try {
+          await invalidateAppData(queryClient);
+        } catch {
+          useToastStore.getState().error(t("lesson.savedRefreshFailed"));
+        }
+        onSaved();
+        onClose();
+      });
+      return;
+    }
     if (lesson && !scope && (lesson.recurrenceRule || isRecurrenceInstance(lesson))) {
       setScopeOpen(true);
       return;
     }
     const becomingCompleted = status === "completed" && lesson?.status !== "completed";
     const hasBillableCost = Number(cost) > 0 || Object.values(studentCosts).some((item) => Number(item.cost) > 0);
-    if (becomingCompleted && hasBillableCost && paymentStatus === "unpaid") {
+    // Если у всех участников есть предоплата — вопрос об оплате не нужен:
+    // backend спишет предоплаченное занятие автоматически.
+    const coveredByPrepaid = selectedStudents.length > 0
+      && selectedStudents.every((s) => (s.paidLessons ?? 0) > 0);
+    if (becomingCompleted && hasBillableCost && paymentStatus === "unpaid" && !coveredByPrepaid) {
       setPaymentPromptOpen(true);
       setPendingScope(scope ?? null);
       return;
