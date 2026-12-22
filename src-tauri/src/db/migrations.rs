@@ -91,6 +91,24 @@ pub fn run(conn: &Connection) -> Result<(), String> {
             FOREIGN KEY (student_id) REFERENCES students(id)
         );
 
+        CREATE TABLE IF NOT EXISTS homework (
+            id TEXT PRIMARY KEY,
+            student_id TEXT NOT NULL REFERENCES students(id),
+            text TEXT NOT NULL,
+            assigned_at TEXT NOT NULL,
+            due_at TEXT,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','closed')),
+            result TEXT CHECK (result IN ('not_done','partial','with_errors','done')),
+            checked_at TEXT,
+            lesson_key TEXT,
+            delivered_at TEXT,
+            done_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_homework_student ON homework(student_id, deleted_at);
+
         INSERT OR IGNORE INTO settings (key, value) VALUES ('language', 'ru');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('theme', 'light');
         INSERT OR IGNORE INTO settings (key, value) VALUES ('timezone', 'Europe/Moscow');
