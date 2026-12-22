@@ -41,6 +41,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useToastStore } from "@/stores/toastStore";
 import { Button } from "@/components/ui/button";
 import { LinkifiedText } from "@/components/LinkifiedText";
+import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -649,6 +650,8 @@ export function StudentsPanel({ onOpenLesson, onCreateLesson, focusStudent }: Pr
                 <LinkifiedText text={selected.notes} />
               </div>
             )}
+
+            <HomeworkSection studentId={selected.id} />
 
             {finance && (
               <div>
