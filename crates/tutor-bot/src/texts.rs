@@ -140,6 +140,18 @@ impl T {
     pub fn unpaid_label(&self) -> &'static str { self.s("Не оплачено:", "Unpaid:", "Не аплачана:") }
     pub fn link_text(&self) -> &'static str { self.s("Ссылка", "Link", "Спасылка") }
     pub fn test_ok(&self) -> &'static str { self.s("Связь с TutorApp работает ✅", "TutorApp connection works ✅", "Сувязь з TutorApp працуе ✅") }
+    pub fn hw_assign(&self) -> &'static str { self.s("📋 Домашка", "📋 Homework", "📋 Хатняе") }
+    pub fn hw_ask_text(&self) -> &'static str { self.s("Пришлите текст задания одним сообщением.", "Send the assignment text as one message.", "Дашліце тэкст задання адным паведамленнем.") }
+    pub fn hw_ask_due(&self) -> &'static str { self.s("К какому сроку? Выберите кнопкой или введите дату (25.12).", "Due when? Pick a button or type a date (25.12).", "Да якога тэрміну? Абярыце кнопкай або увядзіце дату (25.12).") }
+    pub fn hw_due_none(&self) -> &'static str { self.s("Без срока", "No due date", "Без тэрміну") }
+    pub fn hw_too_long(&self) -> &'static str { self.s("Слишком длинно — задание до 2000 символов. Пришлите короче.", "Too long — assignments are limited to 2000 characters. Send a shorter one.", "Занадта доўга — заданне да 2000 сімвалаў. Дашліце карацей.") }
+    pub fn hw_bad_date(&self) -> &'static str { self.s("Не понял дату. Введите как 25.12 или выберите кнопку.", "Could not parse the date. Type it as 25.12 or pick a button.", "Не зразумеў дату. Увядзіце як 25.12 або абярыце кнопку.") }
+    pub fn hw_done(&self) -> &'static str { self.s("Домашнее задание задано ✅", "Homework assigned ✅", "Хатняе заданне зададзена ✅") }
+    pub fn hw_cancelled(&self) -> &'static str { self.s("Выдача домашки отменена.", "Homework assignment cancelled.", "Выдача хатняга адменена.") }
+    pub fn hw_ask_after_done(&self) -> &'static str { self.s("Задать домашку?", "Assign homework?", "Задаць хатняе?") }
+    pub fn hw_no(&self) -> &'static str { self.s("Нет", "No", "Не") }
+    pub fn hw_due_next(&self, date: &str) -> String { match self.0 { L::Ru => format!("След. занятие — {date}"), L::En => format!("Next lesson — {date}"), L::Be => format!("Наступны занятак — {date}") } }
+    pub fn hw_due_week(&self, date: &str) -> String { match self.0 { L::Ru => format!("+7 дней — {date}"), L::En => format!("+7 days — {date}"), L::Be => format!("+7 дзён — {date}") } }
     pub fn not_linked(&self) -> &'static str { self.s("Неверная команда. Используйте кнопки ниже.", "Unknown command. Use the buttons below.", "Невядомая каманда. Выкарыстоўвайце кнопкі ніжэй.") }
     pub fn paid_label(&self) -> &'static str { self.s("оплачено", "paid", "аплачана") }
     pub fn unpaid_word(&self) -> &'static str { self.s("не оплачено", "unpaid", "не аплачана") }

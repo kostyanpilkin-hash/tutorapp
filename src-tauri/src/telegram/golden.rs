@@ -33,3 +33,31 @@ fn callback_payload_roundtrip() {
     assert_eq!(d.k.as_deref(), Some("d"));
     assert!(parse_callback("not json").is_none());
 }
+
+#[test]
+fn wizard_session_roundtrip_and_overwrite() {
+    // One session per chat: saving a new wizard over the unfinished one
+    // replaces it wholesale — the tutor is never stuck in two wizards.
+    let conn = mem_db();
+    let first = tutor_bot::homework_wizard::WizardSession {
+        lesson_key: "l1".into(),
+        student_id: "s1".into(),
+        text: None,
+    };
+    super::handlers::wizard_save(&conn, &first).unwrap();
+    let loaded = super::handlers::wizard_load(&conn).unwrap();
+    assert_eq!(loaded, first);
+
+    let second = tutor_bot::homework_wizard::WizardSession {
+        lesson_key: "l2".into(),
+        student_id: "s2".into(),
+        text: Some("перевести текст".into()),
+    };
+    super::handlers::wizard_save(&conn, &second).unwrap();
+    let loaded = super::handlers::wizard_load(&conn).unwrap();
+    assert_eq!(loaded, second);
+    assert_eq!(loaded.lesson_key, "l2");
+
+    super::handlers::wizard_clear(&conn);
+    assert!(super::handlers::wizard_load(&conn).is_none());
+}

@@ -49,6 +49,10 @@ impl JobsStore for SqliteJobs {
     fn create_ref(&self, occ_id: &str) -> i64 {
         create_ref(&self.conn, occ_id)
     }
+
+    fn single_student(&self, occ: &Occ) -> bool {
+        super::handlers::single_student_of_occ(&self.conn, &occ.id).is_some()
+    }
 }
 
 async fn tick_once(bot: &Bot) -> Result<(), String> {
