@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Pencil,
+  Play,
   Trash2,
   UserX,
   Wallet,
@@ -25,6 +26,7 @@ import { useToastStore } from "@/stores/toastStore";
 import type { Lesson } from "@/types/lesson";
 import { useContextMenu, type ContextMenuItem } from "@/components/ui/context-menu";
 import { useRescheduleStore } from "@/components/lesson/RescheduleDialog";
+import { useCockpitStore } from "@/components/lesson/LessonCockpit";
 
 interface Options {
   onOpen: (lesson: Lesson) => void;
@@ -84,6 +86,12 @@ export function useLessonContextMenu({ onOpen }: Options) {
     const paid = lessonPaymentStatus(lesson) === "paid";
     const isRecurring = lesson.recurrenceRule || lesson.recurrenceParentId;
     const items: ContextMenuItem[] = [
+      {
+        id: "cockpit",
+        label: t("homework.startLesson"),
+        icon: <Play className="h-4 w-4" />,
+        onSelect: () => useCockpitStore.getState().open(lesson),
+      },
       {
         id: "open",
         label: t("lesson.edit"),
