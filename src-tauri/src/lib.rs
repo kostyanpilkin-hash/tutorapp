@@ -96,6 +96,8 @@ pub fn run() {
             homework_update,
             homework_delete,
             homework_list,
+            homework_check,
+            homework_due_suggestion_cmd,
             apply_prepaid_lessons,
             get_student_photo_data_url,
         ])
