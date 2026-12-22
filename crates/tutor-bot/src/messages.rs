@@ -123,6 +123,12 @@ pub fn hw_due_markup(t: &T, next_label: Option<&str>, week_label: &str) -> Value
     json!({ "inline_keyboard": rows })
 }
 
+/// Morning-digest homework line: present only when there is something
+/// to check — zero means silence, not «0».
+pub fn digest_homework_line(t: &T, count: i64) -> Option<String> {
+    if count > 0 { Some(t.hw_digest_line(count)) } else { None }
+}
+
 /// Wizard-finish confirmation: heading plus the assignment text echoed back.
 /// The text is user input and the message is HTML — escape it, always.
 pub fn hw_confirmation(t: &T, text: &str) -> String {
