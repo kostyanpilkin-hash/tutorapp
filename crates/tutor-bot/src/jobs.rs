@@ -62,11 +62,31 @@ pub fn quiet_hours_active(hour: u32, from: u32, to: u32) -> bool {
     }
 }
 
-fn quiet_now(store: &impl JobsStore, tz: chrono_tz::Tz) -> bool {
-    let h = Utc::now().with_timezone(&tz).time().hour();
+fn quiet_now(store: &impl JobsStore, tz: chrono_tz::Tz, now: chrono::DateTime<Utc>) -> bool {
+    let h = now.with_timezone(&tz).time().hour();
     let from: u32 = store.setting("tg_quiet_from").and_then(|v| v.parse().ok()).unwrap_or(23);
     let to: u32 = store.setting("tg_quiet_to").and_then(|v| v.parse().ok()).unwrap_or(7);
     quiet_hours_active(h, from, to)
+}
+
+/// Which reminders are due at the instant `now`: `(occurrence, offset
+/// minutes)` pairs. Pure decision, no clock and no storage: `now` is an
+/// instant, so the arithmetic is zone-independent — the zone correctness
+/// lives upstream, in the expansion that produced the occurrences.
+/// A reminder is due when its moment passed and the lesson is still more
+/// than 5 minutes away (catch-up after the host was off).
+pub fn due_reminders<'a>(occs: &'a [Occ], offsets: &[i64], now: chrono::DateTime<Utc>) -> Vec<(&'a Occ, i64)> {
+    let mut out = Vec::new();
+    for o in occs {
+        if o.status != "scheduled" { continue; }
+        for m in offsets {
+            let remind_at = o.start_utc - Duration::minutes(*m);
+            if now < remind_at { continue; }
+            if o.start_utc - now < Duration::minutes(5) { continue; }
+            out.push((o, *m));
+        }
+    }
+    out
 }
 
 /// One jobs tick: due reminders, then the morning digest if its window is
@@ -76,32 +96,25 @@ fn quiet_now(store: &impl JobsStore, tz: chrono_tz::Tz) -> bool {
 /// The store is taken by value on purpose: the async future then *owns* it,
 /// so `Send` suffices for the host's implementation (rusqlite connections
 /// are `Send` but not `Sync`, which rules out holding `&store` across
-/// `.await` points).
-pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz) -> Result<(), String> {
+/// `.await` points). `now` is injected for the same reason the zone is a
+/// parameter: on the sync host neither the machine clock reading nor its
+/// zone may leak into per-tutor decisions.
+pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chrono::DateTime<Utc>) -> Result<(), String> {
     let Some(chat) = store.owner_chat() else { return Ok(()) };
     let t = texts::T(texts::lang(&store.setting("language").unwrap_or_else(|| "ru".into())));
     let fields = messages::parse_fields(store.setting("tg_fields"));
     let offs = messages::parse_offsets(store.setting("tg_offsets"));
 
     // ---------- reminders ----------
-    let now = Utc::now();
     let from = now.with_timezone(&tz).date_naive();
     let to = from + Duration::days(2);
     let occs = store.occurrences(tz, from, to)?;
-    for o in &occs {
-        if o.status != "scheduled" { continue; }
-        for m in &offs {
-            let remind_at = o.start_utc - Duration::minutes(*m);
-            if now < remind_at { continue; }
-            // Send at the due moment, or catch up if the app was off and the
-            // lesson is still >5 minutes away.
-            if o.start_utc - now < Duration::minutes(5) { continue; }
-            let key = format!("rem:{}:{}:{}", o.id, o.start, m);
-            if !store.sent_mark(&key)? { continue; }
-            let markup = Some(messages::actions_markup(&t, store.create_ref(&o.id)));
-            let text = messages::reminder_text(&t, o, tz, &fields, *m);
-            let _ = bot.send(chat, &text, markup, false).await;
-        }
+    for (o, m) in due_reminders(&occs, &offs, now) {
+        let key = format!("rem:{}:{}:{}", o.id, o.start, m);
+        if !store.sent_mark(&key)? { continue; }
+        let markup = Some(messages::actions_markup(&t, store.create_ref(&o.id)));
+        let text = messages::reminder_text(&t, o, tz, &fields, m);
+        let _ = bot.send(chat, &text, markup, false).await;
     }
 
     // ---------- morning digest (tg_digest_time "HH:MM", "" = off; quiet hours apply) ----------
@@ -115,7 +128,7 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz) -> Resul
         // Minutes elapsed since the configured time — a 30-min window that
         // also wraps correctly across midnight.
         let elapsed = ((local.hour() as i64 * 60 + local.minute() as i64) - start).rem_euclid(1440);
-        if elapsed < 30 && !quiet_now(&store, tz) {
+        if elapsed < 30 && !quiet_now(&store, tz, now) {
             let key = format!("digest:{}:{}", local.date_naive().format("%Y%m%d"), digest_cfg);
             if store.sent_mark(&key)? {
                 let today = local.date_naive();
@@ -135,6 +148,87 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
+    use tutor_core::{expand, LessonRow, Zone};
+
+    fn series_row(start: &str, rule: &str) -> LessonRow {
+        LessonRow {
+            id: "1".into(),
+            name: "Иван".into(),
+            start: start.into(),
+            dur: 60,
+            status: "scheduled".into(),
+            pay: "unpaid".into(),
+            color: None,
+            rule: if rule.is_empty() { None } else { Some(rule.into()) },
+            parent: None,
+            idate: None,
+            subject: "Математика".into(),
+            link: None,
+            notes: None,
+            cost: 30.0,
+            currency: "BYN".into(),
+            updated: "2024-10-01T00:00:00Z".into(),
+            created: "2024-10-01T00:00:00Z".into(),
+        }
+    }
+
+    /// T0.2 acceptance: a lesson "today at 19:00" with a 30-minute reminder
+    /// fires at 18:30 *in the tutor's zone* — the zone of the machine the
+    /// code runs on never enters the decision (it has no zone input at all).
+    #[test]
+    fn reminder_fires_at_tutor_wall_clock_not_the_machines() {
+        let tutor_tz: chrono_tz::Tz = "Europe/Minsk".parse().unwrap(); // UTC+3 all year
+        // Monday 2024-10-28 19:00 Minsk = 16:00 UTC — weekly series anchored there.
+        let rows = vec![series_row("2024-10-28T16:00:00Z", "FREQ=WEEKLY;BYDAY=MO")];
+        let monday = chrono::NaiveDate::from_ymd_opt(2024, 10, 28).unwrap();
+        let occs = expand(&rows, tutor_tz, monday, monday);
+        assert_eq!(occs.len(), 1);
+        let lesson_start = occs[0].start_utc;
+        assert_eq!(lesson_start, Utc.with_ymd_and_hms(2024, 10, 28, 16, 0, 0).unwrap());
+
+        let due = |h: u32, m: u32| {
+            let now = Utc.with_ymd_and_hms(2024, 10, 28, h, m, 0).unwrap();
+            !due_reminders(&occs, &[30], now).is_empty()
+        };
+        // 18:25 Minsk = 15:25 UTC — too early; 18:35 Minsk = 15:35 UTC — fire;
+        // 18:56 Minsk = 15:56 UTC — too late to catch up (lesson <5 min away).
+        assert!(!due(15, 25));
+        assert!(due(15, 35));
+        assert!(!due(15, 56));
+
+        // The fire instant reads 18:30 through the tutor's zone — and 15:30
+        // through a host in UTC. The decision keys on the instant, so it is
+        // correct in the tutor's zone wherever the host machine lives.
+        let fire = lesson_start - Duration::minutes(30);
+        let tutor_zone = Zone::Named(tutor_tz);
+        let host_zone = Zone::Named(chrono_tz::UTC);
+        assert_eq!(tutor_zone.at(fire).format("%H:%M").to_string(), "18:30");
+        assert_eq!(host_zone.at(fire).format("%H:%M").to_string(), "15:30");
+    }
+
+    /// Zone choice changes which local day near-midnight instances land on —
+    /// the reason expansion must use the tutor's named zone, never the host's.
+    #[test]
+    fn expansion_zone_decides_the_local_day() {
+        // 2024-10-28 21:30 UTC = Tuesday 00:30 in Minsk, still Monday in UTC.
+        let rows = vec![series_row("2024-10-28T21:30:00Z", "FREQ=WEEKLY;BYDAY=TU")];
+        let monday = chrono::NaiveDate::from_ymd_opt(2024, 10, 28).unwrap();
+        let sunday = chrono::NaiveDate::from_ymd_opt(2024, 11, 3).unwrap();
+        let minsk: chrono_tz::Tz = "Europe/Minsk".parse().unwrap();
+        let in_minsk = expand(&rows, minsk, monday, sunday);
+        let in_utc = expand(&rows, chrono_tz::UTC, monday, sunday);
+        // Both expansions emit one instance — but at instants 24 hours apart:
+        // the anchor instant is Tuesday 00:30 in Minsk (so the series means
+        // Tuesdays 00:30 there) yet still Monday 21:30 in UTC (Tuesdays 21:30
+        // there). The tutor's zone is the correct reading — the host's zone
+        // would shift the entire series by a day.
+        assert_eq!(in_minsk.len(), 1);
+        assert_eq!(in_utc.len(), 1);
+        assert_eq!(in_minsk[0].start_utc, Utc.with_ymd_and_hms(2024, 10, 28, 21, 30, 0).unwrap());
+        assert_eq!(in_utc[0].start_utc, Utc.with_ymd_and_hms(2024, 10, 29, 21, 30, 0).unwrap());
+        assert_eq!(in_minsk[0].start_utc.with_timezone(&minsk).date_naive().to_string(), "2024-10-29");
+    }
 
     #[test]
     fn quiet_hours_overnight() {
