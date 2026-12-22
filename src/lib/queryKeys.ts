@@ -23,6 +23,9 @@ export const keys = {
       ["finance", "report", period, anchorISO, customFromISO ?? "", customToISO ?? ""] as const,
     debts: () => ["finance", "debts"] as const,
   },
+  homework: {
+    student: (id: string) => ["homework", "student", id] as const,
+  },
   activity: (category: string) => ["activity", category] as const,
   reminders: {
     fired: () => ["reminders", "fired"] as const,
@@ -47,6 +50,7 @@ const DATA_PREFIXES = [
   ["students"],
   ["activity"],
   ["reminders"],
+  ["homework"],
 ] as const;
 
 /**
