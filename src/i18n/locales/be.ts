@@ -596,6 +596,8 @@ const be = {
     cockpitTitle: "Занятак пачаўся",
     studentNote: "Нататка пра вучня",
     lessonNote: "Нататка занятку",
+    wrapUpTitle: "Вынік занятку",
+    wrapUpFinish: "Завяршыць занятак",
     wrapUpAsk: "Ці было зададзена хатняе заданне?",
     wrapUpAssign: "Задаць",
     wrapUpNo: "Не",

@@ -38,11 +38,11 @@ import {
 } from "@/components/ui/dialog";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { useRescheduleStore } from "./RescheduleDialog";
-import { PaymentCompleteDialog } from "./PaymentCompleteDialog";
 import { StudentPickerDialog } from "@/components/students/StudentPickerDialog";
 import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { useCockpitStore } from "@/components/lesson/LessonCockpit";
+import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import type { PaymentStatus } from "@/types/lesson";
 import { Bell, BookOpenCheck, CalendarClock, Flag, Link2, Play, Repeat, Users, Wallet, type LucideIcon } from "lucide-react";
@@ -127,8 +127,7 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
   const [materialsLink, setMaterialsLink] = useState("");
   const [status, setStatus] = useState("scheduled");
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("unpaid");
-  const [paymentPromptOpen, setPaymentPromptOpen] = useState(false);
-  const [pendingScope, setPendingScope] = useState<RecurrenceEditScope | null>(null);
+  const wrapupEnabled = useWrapupEnabled();
   const [reminderMins, setReminderMins] = useState<number[]>([]);
   const [recurrence, setRecurrence] = useState("none");
   const [weekdays, setWeekdays] = useState<number[]>([]);
@@ -307,9 +306,7 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
     confirmedRef.current = null;
     setRecurrenceTouched(false);
     setTimeValid(true);
-    setPendingScope(null);
     setScopeOpen(false);
-    setPaymentPromptOpen(false);
     setPickerOpen(false);
   }, [open, lesson, initialDate, initialStudentIds, defaultDuration, defaultReminders]);
 
@@ -318,13 +315,13 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
   }, [open, lesson?.id, session]);
 
   useEffect(() => {
-    if (pickerOpen || paymentPromptOpen || scopeOpen) {
+    if (pickerOpen || scopeOpen) {
       nestedOpenRef.current = true;
     } else if (nestedOpenRef.current) {
       nestedOpenRef.current = false;
       nestedCloseAtRef.current = Date.now();
     }
-  }, [pickerOpen, paymentPromptOpen, scopeOpen]);
+  }, [pickerOpen, scopeOpen]);
 
   const applyStudentDefaults = (ids: string[]) => {
     const picked = allStudents.filter((s) => ids.includes(s.id));
@@ -575,9 +572,19 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
     // backend спишет предоплаченное занятие автоматически.
     const coveredByPrepaid = selectedStudents.length > 0
       && selectedStudents.every((s) => (s.paidLessons ?? 0) > 0);
-    if (becomingCompleted && hasBillableCost && paymentStatus === "unpaid" && !coveredByPrepaid) {
-      setPaymentPromptOpen(true);
-      setPendingScope(scope ?? null);
+    const paymentNeeded = becomingCompleted && hasBillableCost && paymentStatus === "unpaid" && !coveredByPrepaid;
+    const hwApplicable = becomingCompleted && wrapupEnabled && lesson?.id != null && selectedStudents.length === 1;
+    if (paymentNeeded || hwApplicable) {
+      useWrapUpStore.getState().open({
+        showPayment: paymentNeeded,
+        studentId: hwApplicable ? selectedStudents[0].id : undefined,
+        lessonKey: hwApplicable ? lesson!.id : undefined,
+        onConfirm: async (paid) => {
+          const ps: PaymentStatus | undefined = paid == null ? undefined : paid ? "paid" : "unpaid";
+          if (ps) setPaymentStatus(ps);
+          await saveFlight(() => doSave(scope ?? undefined, ps));
+        },
+      });
       return;
     }
     await saveFlight(() => doSave(scope));
@@ -587,15 +594,6 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
     if (!conflict) return;
     confirmedRef.current = { ...conflict, confirmed: true };
     void save(conflict.scope);
-  };
-
-  const handlePaymentChoice = async (paid: boolean) => {
-    setPaymentPromptOpen(false);
-    const ps: PaymentStatus = paid ? "paid" : "unpaid";
-    setPaymentStatus(ps);
-    const scope = pendingScope ?? undefined;
-    setPendingScope(null);
-    await saveFlight(() => doSave(scope, ps));
   };
 
   const remove = async () => {
@@ -1192,19 +1190,8 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
         open={scopeOpen}
         onClose={() => setScopeOpen(false)}
         onSelect={(scope) => {
-          setPendingScope(scope);
           setScopeOpen(false);
           void save(scope);
-        }}
-      />
-      <PaymentCompleteDialog
-        open={paymentPromptOpen}
-        studentName={displayStudentName}
-        onPaid={() => void handlePaymentChoice(true)}
-        onUnpaid={() => void handlePaymentChoice(false)}
-        onCancel={() => {
-          setPaymentPromptOpen(false);
-          setPendingScope(null);
         }}
       />
     </>

@@ -5,6 +5,7 @@ import {
   Bell,
   Blocks,
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   Clock,
   Coins,
@@ -168,7 +169,9 @@ export function SettingsPanel() {
     useShallow((s) => ({ error: s.error, info: s.info, success: s.success })),
   );
   const queryClient = useQueryClient();
+
   const [autostart, setAutostart] = useState(false);
+  const [hwWrapup, setHwWrapup] = useState(true);
   const [durationDraft, setDurationDraft] = useState(String(defaultDuration));
   const [reminder1, setReminder1] = useState(String(defaultReminders[0] ?? 15));
   const [reminder2, setReminder2] = useState(
@@ -179,6 +182,19 @@ export function SettingsPanel() {
   );
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void api.getSettings().then((settings) => {
+      setHwWrapup(settings.hw_wrapup_enabled !== "0");
+    }).catch(() => {});
+  }, []);
+
+  const toggleHwWrapup = async (v: boolean) => {
+    setHwWrapup(v);
+    await api.setSetting("hw_wrapup_enabled", v ? "1" : "0");
+    await queryClient.invalidateQueries({ queryKey: keys.settings() });
+  };
+
+
   const [section, setSection] = useState<SettingsSection>("general");
   const [helpOpen, setHelpOpen] = useState(false);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
@@ -494,6 +510,9 @@ export function SettingsPanel() {
             ))}
           </SelectContent>
         </Select>
+      </SettingRow>
+      <SettingRow icon={BookOpenCheck} label={t("homework.settingsAskToggle")}>
+        <Switch checked={hwWrapup} onCheckedChange={(v) => void toggleHwWrapup(v)} />
       </SettingRow>
     </>
   );
