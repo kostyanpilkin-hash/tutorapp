@@ -55,5 +55,5 @@ async fn tick_once(bot: &Bot) -> Result<(), String> {
     let conn = open_db()?;
     let tz = occurrences::timezone(&conn);
     let store = SqliteJobs { conn };
-    tutor_bot::jobs::tick(bot, store, tz).await
+    tutor_bot::jobs::tick(bot, store, tz, chrono::Utc::now()).await
 }
