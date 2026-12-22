@@ -42,6 +42,18 @@ pub struct Occ {
     pub instance_iso: Option<String>,
 }
 
+impl Occ {
+    /// Slot key shared with the frontend: row id for real rows,
+    /// `<row>::<instance iso>` for generated series instances — exactly the
+    /// frontend expanded-lesson id. Informational back-reference for homework.
+    pub fn slot_key(&self) -> String {
+        match &self.instance_iso {
+            Some(iso) => format!("{}::{}", self.row_id, iso),
+            None => self.row_id.clone(),
+        }
+    }
+}
+
 /// One `lessons` row as the expander needs it. Field names mirror the Rust
 /// side of the table; display names must be resolved by the caller before
 /// expansion (the same-student dedupe groups by `name`).
