@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Lesson, LessonInput, OverlapInfo, FinanceReport } from "@/types/lesson";
 import type { Student, StudentFinance, StudentInput, StudentSettingsLog, DebtEntry, ActivityLogEntry } from "@/types/student";
-import type { FiredReminderEntry, TgStatus, TgConnectResult } from "@/types/generated";
+import type { FiredReminderEntry, TgStatus, TgConnectResult, Homework, HomeworkInput } from "@/types/generated";
 import { useToastStore } from "@/stores/toastStore";
 import { queryClient } from "@/lib/queryClient";
 import { keys } from "@/lib/queryKeys";
@@ -199,6 +199,25 @@ export const api = {
 
   setDebtArchived: (lessonId: string, studentId: string, archived: boolean) =>
     call(() => invoke<void>("set_debt_archived", { lessonId, studentId, archived })),
+
+
+  homeworkList: (studentId: string) =>
+    call(() => invoke<Homework[]>("homework_list", { studentId })),
+
+  homeworkCreate: (input: HomeworkInput) =>
+    call(() => invoke<Homework>("homework_create", { input })),
+
+  homeworkUpdate: (id: string, text: string, dueAt: string | null) =>
+    call(() => invoke<void>("homework_update", { id, text, dueAt })),
+
+  homeworkDelete: (id: string) =>
+    call(() => invoke<void>("homework_delete", { id })),
+
+  homeworkCheck: (id: string, result: string, decision: string, dueAt: string | null) =>
+    call(() => invoke<Homework>("homework_check", { id, result, decision, dueAt })),
+
+  homeworkDueSuggestion: (studentId: string) =>
+    call(() => invoke<string>("homework_due_suggestion_cmd", { studentId }), { silent: true }),
 
   getStudentPhotoDataUrl: (path: string) =>
     call(() => invoke<string>("get_student_photo_data_url", { path }), { silent: true }),
