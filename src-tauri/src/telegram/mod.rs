@@ -1,7 +1,12 @@
-pub mod api;
 mod handlers;
 mod jobs;
-pub mod texts;
+#[cfg(test)]
+mod golden;
+
+// The Bot API client and all texts live in the shared `tutor-bot` crate;
+// re-exported so `super::api::` / `super::texts::` paths inside this module
+// keep working unchanged.
+pub use tutor_bot::{api, texts};
 
 use crate::db::{self, AppState};
 use crate::occurrences;
@@ -10,7 +15,6 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use std::sync::atomic::{AtomicU64, Ordering};
-use chrono::Timelike;
 
 /// Bumping this id stops all running bot loops (polling + jobs).
 static RUN: AtomicU64 = AtomicU64::new(0);
@@ -42,23 +46,6 @@ fn bot_and_chat(conn: &Connection) -> Option<(api::Bot, i64)> {
 
 pub fn lang(conn: &Connection) -> texts::T {
     texts::T(texts::lang(&setting(conn, "language").unwrap_or_else(|| "ru".into())))
-}
-
-/// Quiet hours from settings `tg_quiet_from`/`tg_quiet_to` (hours, defaults
-/// 23→7). Handles both overnight (23→7) and same-day (13→15) intervals;
-/// equal bounds mean quiet hours are off.
-fn quiet_now(conn: &Connection, tz: chrono_tz::Tz) -> bool {
-    let h = Utc::now().with_timezone(&tz).time().hour();
-    let from: u32 = setting(conn, "tg_quiet_from").and_then(|v| v.parse().ok()).unwrap_or(23);
-    let to: u32 = setting(conn, "tg_quiet_to").and_then(|v| v.parse().ok()).unwrap_or(7);
-    if from == to {
-        return false;
-    }
-    if from < to {
-        h >= from && h < to
-    } else {
-        h >= from || h < to
-    }
 }
 
 // ---------- Tauri commands ----------
@@ -210,6 +197,27 @@ pub fn is_running(run_id: u64) -> bool {
 
 pub fn owner_chat(conn: &Connection) -> Option<i64> {
     conn.query_row("SELECT chat_id FROM telegram_chats WHERE role = 'owner' LIMIT 1", [], |r| r.get(0)).ok()
+}
+
+/// Stores a short numeric handle for a lesson occurrence so callback_data
+/// stays under Telegram's 64-byte limit.
+fn create_ref(conn: &Connection, occ_id: &str) -> i64 {
+    if let Ok(r) = conn.query_row(
+        "SELECT id FROM telegram_refs WHERE lesson_key = ?1 LIMIT 1",
+        params![occ_id],
+        |r| r.get::<_, i64>(0),
+    ) {
+        return r;
+    }
+    let _ = conn.execute(
+        "INSERT INTO telegram_refs (lesson_key, created_at) VALUES (?1, ?2)",
+        params![occ_id, Utc::now().to_rfc3339()],
+    );
+    conn.last_insert_rowid()
+}
+
+fn resolve_ref(conn: &Connection, ref_id: i64) -> Option<String> {
+    conn.query_row("SELECT lesson_key FROM telegram_refs WHERE id = ?1", params![ref_id], |r| r.get(0)).ok()
 }
 
 pub fn sent_mark(conn: &Connection, key: &str) -> Result<bool, String> {

@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["crates/tutor-core", "crates/tutor-bot", "src-tauri"]

@@ -36,6 +36,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: verify-windows
-          workspaces: src-tauri
       - run: npm run verify:backend
         shell: bash

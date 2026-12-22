@@ -36,17 +36,9 @@ pub fn parse_slot_key(parent_id: &str, raw: &str, tz: Tz) -> Result<SlotKey, &'s
         .ok_or("unparseable instance date")
 }
 
-/// Which exception wins a slot: finalized status first, then the most
-/// recently updated/created row, then id — deterministic everywhere.
-pub fn exception_rank<'a>(status: &str, updated_at: &'a str, created_at: &'a str, id: &'a str) -> (u8, &'a str, &'a str, &'a str) {
-    let s = match status {
-        "completed" => 4,
-        "no_show" => 3,
-        "cancelled" => 2,
-        _ => 1,
-    };
-    (s, updated_at, created_at, id)
-}
+// exception_rank itself lives in tutor-core (the occurrence engine uses
+// it internally); re-exported here for the slot-scanning callers.
+pub use tutor_core::exception_rank;
 
 #[derive(Debug, Clone)]
 pub struct DuplicateGroup {

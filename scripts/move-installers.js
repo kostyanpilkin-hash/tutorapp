@@ -16,8 +16,8 @@ if (!fs.existsSync(installersDir)) {
 }
 
 // Source directories
-const msiSource = path.join(__dirname, '..', 'src-tauri', 'target', 'release', 'bundle', 'msi');
-const nsisSource = path.join(__dirname, '..', 'src-tauri', 'target', 'release', 'bundle', 'nsis');
+const msiSource = path.join(__dirname, '..', 'target', 'release', 'bundle', 'msi');
+const nsisSource = path.join(__dirname, '..', 'target', 'release', 'bundle', 'nsis');
 
 // Read current version so only freshly built installers are copied
 const tauriConf = JSON.parse(

@@ -5032,10 +5032,34 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "ts-rs",
+ "tutor-bot",
+ "tutor-core",
  "uuid",
  "validator",
  "window-vibrancy 0.6.0",
  "winreg 0.55.0",
+]
+
+[[package]]
+name = "tutor-bot"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tutor-core",
+]
+
+[[package]]
+name = "tutor-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "serde",
 ]
 
 [[package]]
