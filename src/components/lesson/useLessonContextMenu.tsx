@@ -27,6 +27,10 @@ import type { Lesson } from "@/types/lesson";
 import { useContextMenu, type ContextMenuItem } from "@/components/ui/context-menu";
 import { useRescheduleStore } from "@/components/lesson/RescheduleDialog";
 import { useCockpitStore } from "@/components/lesson/LessonCockpit";
+import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { keys } from "@/lib/queryKeys";
 
 interface Options {
   onOpen: (lesson: Lesson) => void;
@@ -35,6 +39,11 @@ interface Options {
 export function useLessonContextMenu({ onOpen }: Options) {
   const { t } = useTranslation();
   const { open } = useContextMenu();
+  const wrapupEnabled = useWrapupEnabled();
+  const studentsQuery = useQuery({
+    queryKey: keys.students.all(false),
+    queryFn: () => api.getStudents(false),
+  });
 
   const run = async (fn: () => Promise<void>, okMessage: string, action?: { label: string; onClick: () => void }) => {
     try {
@@ -114,18 +123,30 @@ export function useLessonContextMenu({ onOpen }: Options) {
         icon: <CheckCircle2 className="h-4 w-4" />,
         disabled: lesson.status === "completed",
         onSelect: () => {
-          void run(
-            () => setLessonStatus(lesson, "completed"),
-            t("today.markedCompleted"),
-            lessonPaymentStatus(lesson) === "unpaid"
-              ? {
-                  label: t("payment.paid"),
-                  onClick: () => {
-                    void run(() => setLessonPaid(lesson, true), t("today.markedPaid"));
-                  },
-                }
-              : undefined,
-          );
+          const billable =
+            Number(lesson.cost ?? 0) > 0 || lesson.students.some((st) => Number(st.cost ?? 0) > 0);
+          const students = studentsQuery.data ?? [];
+          const members = lesson.students
+            .map((st) => students.find((x) => x.id === st.studentId))
+            .filter((x) => x != null);
+          const coveredByPrepaid =
+            members.length > 0 && members.every((m) => (m.paidLessons ?? 0) > 0);
+          const paymentNeeded = lessonPaymentStatus(lesson) === "unpaid" && billable && !coveredByPrepaid;
+          const hwApplicable = wrapupEnabled && lesson.students.length === 1;
+          if (paymentNeeded || hwApplicable) {
+            useWrapUpStore.getState().open({
+              showPayment: paymentNeeded,
+              studentId: hwApplicable ? lesson.students[0].studentId : undefined,
+              lessonKey: hwApplicable ? lesson.id : undefined,
+              onConfirm: (paid) =>
+                run(async () => {
+                  await setLessonStatus(lesson, "completed");
+                  if (paid) await setLessonPaid(lesson, true);
+                }, t("today.markedCompleted")),
+            });
+            return;
+          }
+          void run(() => setLessonStatus(lesson, "completed"), t("today.markedCompleted"));
         },
       },
       {

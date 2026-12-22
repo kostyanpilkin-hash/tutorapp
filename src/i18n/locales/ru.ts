@@ -596,6 +596,8 @@ const ru = {
     cockpitTitle: "Занятие начато",
     studentNote: "Заметка об ученике",
     lessonNote: "Заметка занятия",
+    wrapUpTitle: "Итог занятия",
+    wrapUpFinish: "Завершить занятие",
     wrapUpAsk: "Было ли задано домашнее задание?",
     wrapUpAssign: "Задать",
     wrapUpNo: "Нет",

@@ -596,6 +596,8 @@ const en = {
     cockpitTitle: "Lesson started",
     studentNote: "Student note",
     lessonNote: "Lesson note",
+    wrapUpTitle: "Lesson wrap-up",
+    wrapUpFinish: "Finish lesson",
     wrapUpAsk: "Was homework assigned?",
     wrapUpAssign: "Assign",
     wrapUpNo: "No",
