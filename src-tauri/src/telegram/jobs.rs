@@ -53,6 +53,10 @@ impl JobsStore for SqliteJobs {
     fn single_student(&self, occ: &Occ) -> bool {
         super::handlers::single_student_of_occ(&self.conn, &occ.id).is_some()
     }
+
+    fn homework_due_count(&self, date: NaiveDate) -> i64 {
+        crate::commands::homework::homework_active_count_for_day(&self.conn, date)
+    }
 }
 
 async fn tick_once(bot: &Bot) -> Result<(), String> {

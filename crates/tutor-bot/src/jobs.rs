@@ -50,6 +50,9 @@ pub trait JobsStore {
     /// True when the occurrence has exactly one student — homework actions
     /// exist only for those in T1 (groups are not implemented yet).
     fn single_student(&self, occ: &Occ) -> bool;
+    /// Active homework of students having lessons on that local day —
+    /// feeds the morning-digest line.
+    fn homework_due_count(&self, date: NaiveDate) -> i64;
 }
 
 /// Quiet hours: `from`/`to` are hours, equal bounds mean off. Handles both
@@ -136,11 +139,15 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
             if store.sent_mark(&key)? {
                 let today = local.date_naive();
                 let occs = store.occurrences(tz, today, today)?;
-                let msg = if occs.is_empty() {
+                let mut msg = if occs.is_empty() {
                     t.free_day().to_string()
                 } else {
                     messages::day_message(&t, today, &occs, tz, &fields, t.morning_digest())
                 };
+                if let Some(line) = messages::digest_homework_line(&t, store.homework_due_count(today)) {
+                    msg.push('\n');
+                    msg.push_str(&line);
+                }
                 let _ = bot.send(chat, &msg, Some(messages::reply_keyboard(&t)), true).await;
             }
         }

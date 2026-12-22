@@ -152,7 +152,6 @@ fn due_fallback(conn: &Connection, student_id: &str) -> String {
 
 /// Active homework count for students having lessons on the given local day;
 /// archived students are excluded. Feeds the morning digest line.
-#[allow(dead_code)] // consumed by the morning digest line (homework-in-bot task)
 pub(crate) fn homework_active_count_for_day(conn: &Connection, date: NaiveDate) -> i64 {
     let tz = crate::occurrences::timezone(conn);
     let Ok(occs) = crate::occurrences::collect(conn, tz, date, date) else {

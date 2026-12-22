@@ -149,6 +149,8 @@ impl T {
     pub fn hw_done(&self) -> &'static str { self.s("Домашнее задание задано ✅", "Homework assigned ✅", "Хатняе заданне зададзена ✅") }
     pub fn hw_cancelled(&self) -> &'static str { self.s("Выдача домашки отменена.", "Homework assignment cancelled.", "Выдача хатняга адменена.") }
     pub fn hw_ask_after_done(&self) -> &'static str { self.s("Задать домашку?", "Assign homework?", "Задаць хатняе?") }
+    pub fn hw_ask_assign(&self) -> &'static str { self.s("Задать домашнее задание?", "Assign homework?", "Задаць хатняе заданне?") }
+    pub fn hw_digest_line(&self, n: i64) -> String { match self.0 { L::Ru => format!("📋 домашек к проверке сегодня: {n}"), L::En => format!("📋 homework to check today: {n}"), L::Be => format!("📋 хатніх да праверкі сёння: {n}") } }
     pub fn hw_no(&self) -> &'static str { self.s("Нет", "No", "Не") }
     pub fn hw_due_next(&self, date: &str) -> String { match self.0 { L::Ru => format!("След. занятие — {date}"), L::En => format!("Next lesson — {date}"), L::Be => format!("Наступны занятак — {date}") } }
     pub fn hw_due_week(&self, date: &str) -> String { match self.0 { L::Ru => format!("+7 дней — {date}"), L::En => format!("+7 days — {date}"), L::Be => format!("+7 дзён — {date}") } }

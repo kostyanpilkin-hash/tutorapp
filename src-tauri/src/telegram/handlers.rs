@@ -469,6 +469,16 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                         let text = result_text(&t, &conn, &row_id, &name, action, tz);
                         bot.edit_text(chat_id, msg_id, &text, None).await.ok();
                     }
+                    // The wrap-up ritual of the bot: after «Проведено» offer to
+                    // assign homework — single-student lessons only, and only
+                    // while the question is enabled in the app's settings.
+                    if action == "completed" && setting(&conn, "hw_wrapup_enabled").as_deref() != Some("0") {
+                        if let (Some(occ), Some(r)) = (occ_id.as_deref(), d.r) {
+                            if single_student_of_occ(&conn, occ).is_some() {
+                                bot.send(chat_id, t.hw_ask_assign(), Some(messages::hw_after_done_markup(&t, r)), false).await?;
+                            }
+                        }
+                    }
                 }
                 None => {
                     bot.answer_callback(&cb.id, Some("?")).await?;

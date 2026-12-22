@@ -6,7 +6,7 @@ use chrono::{Duration, NaiveDate};
 use serde_json::json;
 use tutor_bot::messages::{
     actions_markup, day_actions_markup, day_message, debts_message, hw_confirmation,
-    hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text, settings_markup,
+    digest_homework_line, hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text, settings_markup,
     week_message, DebtItem, LessonSnapshot,
 };
 use tutor_bot::texts::{lang, T};
@@ -299,4 +299,11 @@ fn golden_hw_confirmation_escapes_user_text() {
         "Домашнее задание задано ✅
 стр. 5 &lt;упр. 1&gt; &amp; &quot;слова&quot;"
     );
+}
+
+#[test]
+fn digest_line_only_when_count_positive() {
+    let t = t_ru();
+    assert_eq!(digest_homework_line(&t, 0), None);
+    assert_eq!(digest_homework_line(&t, 3), Some("📋 домашек к проверке сегодня: 3".to_string()));
 }
