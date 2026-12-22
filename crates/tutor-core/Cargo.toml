@@ -1,0 +1,12 @@
+[package]
+name = "tutor-core"
+version = "0.1.0"
+edition = "2021"
+authors = ["TutorApp"]
+license = "UNLICENSED"
+description = "Domain types and recurrence expansion shared by the desktop app and the sync host"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10.4"
