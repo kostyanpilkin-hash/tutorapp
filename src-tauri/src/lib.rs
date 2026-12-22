@@ -10,7 +10,7 @@ mod telegram;
 #[cfg(windows)]
 mod windows_toast;
 
-use commands::{finance::*, lessons::*, reminders::*, settings::*, shortcut::*, students::*, students_bulk::*, window_fx::*};
+use commands::{finance::*, homework::*, lessons::*, reminders::*, settings::*, shortcut::*, students::*, students_bulk::*, window_fx::*};
 use db::{init_db, AppState};
 use scheduler::start_scheduler;
 use tauri::{
@@ -92,6 +92,10 @@ pub fn run() {
             telegram::tg_disconnect,
             telegram::tg_test,
             telegram::tg_preferences,
+            homework_create,
+            homework_update,
+            homework_delete,
+            homework_list,
             apply_prepaid_lessons,
             get_student_photo_data_url,
         ])

@@ -282,3 +282,32 @@ pub struct DebtEntry {
     pub currency: String,
     pub debt_archived: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/types/bindings/")]
+pub struct Homework {
+    pub id: String,
+    pub student_id: String,
+    pub text: String,
+    pub assigned_at: String,
+    pub due_at: Option<String>,
+    pub status: String,
+    pub result: Option<String>,
+    pub checked_at: Option<String>,
+    pub lesson_key: Option<String>,
+    pub delivered_at: Option<String>,
+    pub done_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/types/bindings/")]
+pub struct HomeworkInput {
+    pub student_id: String,
+    pub text: String,
+    pub due_at: Option<String>,
+    pub lesson_key: Option<String>,
+}

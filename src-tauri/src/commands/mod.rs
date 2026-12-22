@@ -1,4 +1,5 @@
 pub mod finance;
+pub mod homework;
 pub mod lessons;
 pub mod reminders;
 pub mod settings;
