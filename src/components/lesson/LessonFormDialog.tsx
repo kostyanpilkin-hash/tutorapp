@@ -42,9 +42,10 @@ import { PaymentCompleteDialog } from "./PaymentCompleteDialog";
 import { StudentPickerDialog } from "@/components/students/StudentPickerDialog";
 import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
+import { useCockpitStore } from "@/components/lesson/LessonCockpit";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import type { PaymentStatus } from "@/types/lesson";
-import { Bell, BookOpenCheck, CalendarClock, Flag, Link2, Repeat, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, BookOpenCheck, CalendarClock, Flag, Link2, Play, Repeat, Users, Wallet, type LucideIcon } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
 
@@ -989,6 +990,20 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
                 </div>
               </div>
             </FormSection>
+
+            {lesson?.id && (
+              <div className="-mt-1 flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => useCockpitStore.getState().open(lesson)}
+                >
+                  <Play className="mr-1 h-4 w-4" />
+                  {t("homework.startLesson")}
+                </Button>
+              </div>
+            )}
 
             {lesson?.id && lesson.students.length === 1 && (
               <FormSection icon={BookOpenCheck} title={t("homework.title")}>
