@@ -5,8 +5,9 @@
 use chrono::{Duration, NaiveDate};
 use serde_json::json;
 use tutor_bot::messages::{
-    actions_markup, day_actions_markup, day_message, debts_message, lesson_card,
-    reminder_text, result_text, settings_markup, week_message, DebtItem, LessonSnapshot,
+    actions_markup, day_actions_markup, day_message, debts_message, hw_confirmation,
+    hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text, settings_markup,
+    week_message, DebtItem, LessonSnapshot,
 };
 use tutor_bot::texts::{lang, T};
 use tutor_core::{expand, LessonRow, Occ};
@@ -186,7 +187,8 @@ fn golden_settings_markup() {
 #[test]
 fn golden_actions_markup() {
     let t = t_ru();
-    let got = actions_markup(&t, 1);
+    // Single-student lesson: the homework row is appended.
+    let got = actions_markup(&t, 1, true);
     let expected = json!({
         "inline_keyboard": [
             [
@@ -197,9 +199,16 @@ fn golden_actions_markup() {
                 { "text": "💰 Оплачено", "callback_data": "{\"a\":\"p\",\"r\":1}" },
                 { "text": "🚫 Отменить", "callback_data": "{\"a\":\"x\",\"r\":1}" },
             ],
+            [
+                { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":1}" },
+            ],
         ]
     });
     assert_eq!(got, expected);
+
+    // Group lesson: no homework row (groups are not implemented in T1).
+    let got = actions_markup(&t, 1, false);
+    assert_eq!(got["inline_keyboard"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -210,7 +219,7 @@ fn golden_day_actions_markup_content() {
     let markup = day_actions_markup(&occs, tz(), |_| {
         n += 1;
         n
-    }).unwrap();
+    }, |o| o.name == "Иван").unwrap();
     let rows = markup["inline_keyboard"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0][0]["text"], json!("10:00 ✅"));
@@ -219,6 +228,10 @@ fn golden_day_actions_markup_content() {
     assert_eq!(rows[1][0]["callback_data"], json!(r#"{"a":"c","r":2,"k":"d"}"#));
     assert_eq!(rows[0][3]["text"], json!("🚫"));
     assert_eq!(rows[0][3]["callback_data"], json!(r#"{"a":"x","r":1,"k":"d"}"#));
+    // Иван is single-student → 📋 homework button appended; Мария is not → none.
+    assert_eq!(rows[0][4]["text"], json!("📋"));
+    assert_eq!(rows[0][4]["callback_data"], json!(r#"{"a":"h","r":1,"k":"d"}"#));
+    assert_eq!(rows[1].as_array().unwrap().len(), 4);
 }
 
 #[test]
@@ -243,4 +256,47 @@ fn golden_reminder_text() {
     let got = reminder_text(&t, occ, tz(), &fields(), 60);
     let expected = "<b>🔔 Занятие через 1 час</b>\n🕓 <code>10:00–11:30</code> · <b>Иван</b>\nМатематика · 90 мин\n<a href=\"https://zoom.us/j/123\">🔗 Ссылка</a>";
     assert_eq!(got, expected);
+}
+
+#[test]
+fn golden_hw_text_markup() {
+    let t = t_ru();
+    let got = hw_text_markup(&t);
+    let expected = json!({
+        "inline_keyboard": [
+            [{ "text": "🚫 Отменить", "callback_data": "{\"a\":\"hc\"}" }],
+        ]
+    });
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn golden_hw_due_markup() {
+    let t = t_ru();
+    let got = hw_due_markup(&t, Some("След. занятие — 25.12"), "+7 дней — 29.12");
+    let expected = json!({
+        "inline_keyboard": [
+            [{ "text": "След. занятие — 25.12", "callback_data": "{\"a\":\"hd\",\"v\":\"next\"}" }],
+            [{ "text": "+7 дней — 29.12", "callback_data": "{\"a\":\"hd\",\"v\":\"week\"}" }],
+            [{ "text": "Без срока", "callback_data": "{\"a\":\"hd\",\"v\":\"none\"}" }],
+            [{ "text": "🚫 Отменить", "callback_data": "{\"a\":\"hc\"}" }],
+        ]
+    });
+    assert_eq!(got, expected);
+
+    // No next lesson known: the next-lesson row disappears entirely.
+    let got = hw_due_markup(&t, None, "+7 дней — 29.12");
+    assert_eq!(got["inline_keyboard"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn golden_hw_confirmation_escapes_user_text() {
+    let t = t_ru();
+    // The echoed text is user input in an HTML message: < & > " must be escaped.
+    let got = hw_confirmation(&t, "стр. 5 <упр. 1> & \"слова\"");
+    assert_eq!(
+        got,
+        "Домашнее задание задано ✅
+стр. 5 &lt;упр. 1&gt; &amp; &quot;слова&quot;"
+    );
 }

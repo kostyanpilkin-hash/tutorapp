@@ -11,6 +11,7 @@ use crate::occurrences::{self, Occ};
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
+use tutor_bot::homework_wizard::{wizard_text_input, TextStep, WizardSession};
 use tutor_bot::messages::{self, DebtItem, LessonSnapshot};
 
 // ---------- settings (thin DB wrappers over the shared parsers) ----------
@@ -29,7 +30,7 @@ pub fn reply_keyboard(t: &super::texts::T) -> Value {
 
 /// Inline action rows for the lessons of a day list (refs minted locally).
 fn day_actions(conn: &Connection, occs: &[Occ], tz: chrono_tz::Tz) -> Option<Value> {
-    messages::day_actions_markup(occs, tz, |id| create_ref(conn, id))
+    messages::day_actions_markup(occs, tz, |id| create_ref(conn, id), |o| single_student_of_occ(conn, &o.id).is_some())
 }
 
 // ---------- poll loop ----------
@@ -142,6 +143,45 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
         "unknown"
     };
 
+    // A menu command while the wizard is open leaves the wizard silently:
+    // keyboard buttons send plain text, and «Сегодня» must never become
+    // homework text. Only true free text feeds the wizard.
+    if wizard_load(&conn).is_some() && kind != "unknown" {
+        wizard_clear(&conn);
+    }
+    // Active homework wizard eats free-text input until finished or cancelled.
+    if let Some(session) = wizard_load(&conn) {
+        if body.eq_ignore_ascii_case("/cancel") {
+            wizard_clear(&conn);
+            bot.send(chat_id, t.hw_cancelled(), None, false).await?;
+            return Ok(());
+        }
+        match wizard_text_input(&session, body, today) {
+            TextStep::NeedText => {
+                bot.send(chat_id, t.hw_ask_text(), Some(messages::hw_text_markup(&t)), false).await?;
+            }
+            TextStep::TooLong => {
+                bot.send(chat_id, t.hw_too_long(), Some(messages::hw_text_markup(&t)), false).await?;
+            }
+            TextStep::ToDue { text } => {
+                let session = WizardSession { text: Some(text), ..session };
+                wizard_save(&conn, &session)?;
+                let (next, week) = due_labels(&conn, &session.student_id, &t);
+                bot.send(chat_id, t.hw_ask_due(), Some(messages::hw_due_markup(&t, next.as_deref(), &week)), false).await?;
+            }
+            TextStep::DueDate { text, due } => {
+                finish_wizard(&conn, &session, &text, Some(due))?;
+                bot.send(chat_id, &messages::hw_confirmation(&t, &text), None, false).await?;
+            }
+            TextStep::BadDate => {
+                let (next, week) = due_labels(&conn, &session.student_id, &t);
+                bot.send(chat_id, t.hw_bad_date(), Some(messages::hw_due_markup(&t, next.as_deref(), &week)), false).await?;
+            }
+        }
+        return Ok(());
+    }
+
+
     match kind {
         "today" => {
             let occs = day_occurrences(&conn, today)?;
@@ -202,6 +242,87 @@ fn debts_message(t: &super::texts::T, conn: &Connection) -> Result<String, Strin
     Ok(messages::debts_message(t, &items))
 }
 
+// ---------- homework wizard ----------
+
+pub(crate) fn wizard_load(conn: &Connection) -> Option<WizardSession> {
+    setting(conn, "hw_wizard").and_then(|v| serde_json::from_str(&v).ok())
+}
+
+pub(crate) fn wizard_save(conn: &Connection, session: &WizardSession) -> Result<(), String> {
+    set_setting(conn, "hw_wizard", &serde_json::to_string(session).map_err(|e| e.to_string())?)
+}
+
+pub(crate) fn wizard_clear(conn: &Connection) {
+    let _ = conn.execute("DELETE FROM settings WHERE key = 'hw_wizard'", []);
+}
+
+/// The one student of a single-student occurrence, None for groups/empty.
+/// Membership of series instances lives on the parent row — `occ_id`'s part
+/// before `@` covers both singles and generated instances.
+pub(crate) fn single_student_of_occ(conn: &Connection, occ_id: &str) -> Option<String> {
+    let row_id = occ_id.split('@').next().unwrap_or(occ_id);
+    let mut stmt = conn
+        .prepare("SELECT student_id FROM lesson_students WHERE lesson_id = ?1")
+        .ok()?;
+    let ids: Vec<String> = stmt
+        .query_map(params![row_id], |r| r.get(0))
+        .ok()?
+        .filter_map(|r| r.ok())
+        .collect();
+    if ids.len() == 1 { ids.into_iter().next() } else { None }
+}
+
+/// Re-resolve an occurrence id to the expanded `Occ` (for its canonical slot key).
+/// Expands just the slot's own day — cheap and exact.
+fn find_occ(conn: &Connection, occ_id: &str) -> Option<Occ> {
+    let tz = occurrences::timezone(conn);
+    let date = if let Some((_, ymd)) = occ_id.split_once('@') {
+        NaiveDate::parse_from_str(ymd, "%Y%m%d").ok()?
+    } else {
+        let start: String = conn
+            .query_row("SELECT start_at FROM lessons WHERE id = ?1", [occ_id], |r| r.get(0))
+            .ok()?;
+        start.parse::<chrono::DateTime<Utc>>().ok()?.with_timezone(&tz).date_naive()
+    };
+    occurrences::collect(conn, tz, date, date)
+        .ok()?
+        .into_iter()
+        .find(|o| o.id == occ_id)
+}
+
+fn fmt_ddmm(date: NaiveDate) -> String {
+    date.format("%d.%m").to_string()
+}
+
+fn due_labels(conn: &Connection, student_id: &str, t: &super::texts::T) -> (Option<String>, String) {
+    let tz = occurrences::timezone(conn);
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let next = crate::commands::homework::next_lesson_date_for_student(conn, student_id)
+        .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
+        .map(|d| t.hw_due_next(&fmt_ddmm(d)));
+    let week = t.hw_due_week(&fmt_ddmm(today + Duration::days(7)));
+    (next, week)
+}
+
+fn finish_wizard(
+    conn: &Connection,
+    session: &WizardSession,
+    text: &str,
+    due_at: Option<String>,
+) -> Result<(), String> {
+    crate::commands::homework::insert_homework(
+        conn,
+        &crate::models::HomeworkInput {
+            student_id: session.student_id.clone(),
+            text: text.to_string(),
+            due_at,
+            lesson_key: Some(session.lesson_key.clone()),
+        },
+    )?;
+    wizard_clear(conn);
+    Ok(())
+}
+
 // ---------- callbacks ----------
 
 async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
@@ -260,6 +381,50 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 bot.edit_markup(chat_id, msg_id, restore_actions_markup(&t, &conn, &occ_id, d.k.as_deref())).await?;
             }
+        }
+        "h" => {
+            // Start the wizard: only single-student lessons can receive homework.
+            bot.answer_callback(&cb.id, None).await?;
+            if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
+                if let (Some(student_id), Some(occ)) = (single_student_of_occ(&conn, &occ_id), find_occ(&conn, &occ_id)) {
+                    let session = WizardSession {
+                        lesson_key: occ.slot_key(),
+                        student_id,
+                        text: None,
+                    };
+                    wizard_save(&conn, &session)?;
+                    bot.send(chat_id, t.hw_ask_text(), Some(messages::hw_text_markup(&t)), false).await?;
+                }
+            }
+        }
+        "hc" => {
+            wizard_clear(&conn);
+            bot.answer_callback(&cb.id, Some(t.hw_cancelled())).await?;
+            bot.edit_markup(chat_id, msg_id, None).await.ok();
+        }
+        "hn" => {
+            bot.answer_callback(&cb.id, None).await?;
+            bot.edit_markup(chat_id, msg_id, None).await.ok();
+        }
+        "hd" => {
+            let Some(session) = wizard_load(&conn) else {
+                bot.answer_callback(&cb.id, None).await?;
+                return Ok(());
+            };
+            let Some(text) = session.text.clone() else {
+                bot.answer_callback(&cb.id, None).await?;
+                return Ok(());
+            };
+            let tz = occurrences::timezone(&conn);
+            let today = Utc::now().with_timezone(&tz).date_naive();
+            let due = match d.v.as_deref() {
+                Some("next") => crate::commands::homework::next_lesson_date_for_student(&conn, &session.student_id),
+                Some("week") => Some((today + Duration::days(7)).format("%Y-%m-%d").to_string()),
+                _ => None,
+            };
+            finish_wizard(&conn, &session, &text, due)?;
+            bot.answer_callback(&cb.id, None).await?;
+            bot.edit_text(chat_id, msg_id, &messages::hw_confirmation(&t, &text), None).await.ok();
         }
         "X" | "c" | "n" | "p" => {
             let action = match d.a.as_str() {
@@ -338,7 +503,7 @@ fn restore_actions_markup(t: &super::texts::T, conn: &Connection, occ_id: &str, 
         let occs = day_occurrences(conn, date).ok()?;
         day_actions(conn, &occs, tz)
     } else {
-        Some(messages::actions_markup(t, create_ref(conn, occ_id)))
+        Some(messages::actions_markup(t, create_ref(conn, occ_id), single_student_of_occ(conn, occ_id).is_some()))
     }
 }
 

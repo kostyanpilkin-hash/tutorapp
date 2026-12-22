@@ -2,6 +2,7 @@
 //! app and the sync host. No Tauri and no database anywhere in this crate:
 //! data arrives as parameters, persistence is injected by the host.
 
+pub mod homework_wizard;
 pub mod api;
 pub mod jobs;
 pub mod messages;

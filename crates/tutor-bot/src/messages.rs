@@ -91,13 +91,50 @@ pub fn settings_markup(t: &T, offsets: &[i64], fields: &[String]) -> Value {
 
 /// The 4-button reminder set. `ref_id` is the numeric handle of the lesson
 /// occurrence in the host's `telegram_refs` table.
-pub fn actions_markup(t: &T, ref_id: i64) -> Value {
+pub fn actions_markup(t: &T, ref_id: i64, homework: bool) -> Value {
     let cb = |a: &str| format!(r#"{{"a":"{a}","r":{ref_id}}}"#);
+    let mut rows = vec![
+        json!([{ "text": t.done(), "callback_data": cb("c") },
+               { "text": t.no_show(), "callback_data": cb("n") }]),
+        json!([{ "text": t.paid(), "callback_data": cb("p") },
+               { "text": t.cancel(), "callback_data": cb("x") }]),
+    ];
+    if homework {
+        rows.push(json!([{ "text": t.hw_assign(), "callback_data": cb("h") }]));
+    }
+    json!({ "inline_keyboard": rows })
+}
+
+/// Cancel-only keyboard shown while the wizard waits for the assignment text.
+pub fn hw_text_markup(t: &T) -> Value {
+    json!({ "inline_keyboard": [[{ "text": t.cancel(), "callback_data": r#"{"a":"hc"}"# }]] })
+}
+
+/// Due-date step of the homework wizard: next-lesson (when known), +7 days,
+/// no-due and cancel. Dates arrive preformatted from the host.
+pub fn hw_due_markup(t: &T, next_label: Option<&str>, week_label: &str) -> Value {
+    let mut rows: Vec<Value> = Vec::new();
+    if let Some(next) = next_label {
+        rows.push(json!([{ "text": next, "callback_data": r#"{"a":"hd","v":"next"}"# }]));
+    }
+    rows.push(json!([{ "text": week_label, "callback_data": r#"{"a":"hd","v":"week"}"# }]));
+    rows.push(json!([{ "text": t.hw_due_none(), "callback_data": r#"{"a":"hd","v":"none"}"# }]));
+    rows.push(json!([{ "text": t.cancel(), "callback_data": r#"{"a":"hc"}"# }]));
+    json!({ "inline_keyboard": rows })
+}
+
+/// Wizard-finish confirmation: heading plus the assignment text echoed back.
+/// The text is user input and the message is HTML — escape it, always.
+pub fn hw_confirmation(t: &T, text: &str) -> String {
+    format!("{}
+{}", t.hw_done(), crate::api::esc(text))
+}
+
+/// Follow-up after marking a lesson completed: «Задать домашку?» yes/no.
+pub fn hw_after_done_markup(t: &T, ref_id: i64) -> Value {
     json!({ "inline_keyboard": [
-        [{ "text": t.done(), "callback_data": cb("c") },
-         { "text": t.no_show(), "callback_data": cb("n") }],
-        [{ "text": t.paid(), "callback_data": cb("p") },
-         { "text": t.cancel(), "callback_data": cb("x") }],
+        [{ "text": t.hw_assign(), "callback_data": format!(r#"{{"a":"h","r":{ref_id}}}"#) },
+         { "text": t.hw_no(), "callback_data": r#"{"a":"hn"}"# }],
     ]})
 }
 
@@ -109,18 +146,23 @@ pub fn day_actions_markup(
     occs: &[Occ],
     tz: chrono_tz::Tz,
     mut create_ref: impl FnMut(&str) -> i64,
+    is_single_student: impl Fn(&Occ) -> bool,
 ) -> Option<Value> {
     let mut rows: Vec<Value> = Vec::new();
     for o in occs.iter().filter(|o| o.status == "scheduled").take(8) {
         let r = create_ref(&o.id);
         let cb = |a: &str| format!(r#"{{"a":"{a}","r":{r},"k":"d"}}"#);
         let hhmm = o.start_utc.with_timezone(&tz).format("%H:%M");
-        rows.push(json!([
-            { "text": format!("{hhmm} ✅"), "callback_data": cb("c") },
-            { "text": "❌", "callback_data": cb("n") },
-            { "text": "💰", "callback_data": cb("p") },
-            { "text": "🚫", "callback_data": cb("x") },
-        ]));
+        let mut row = vec![
+            json!({ "text": format!("{hhmm} ✅"), "callback_data": cb("c") }),
+            json!({ "text": "❌", "callback_data": cb("n") }),
+            json!({ "text": "💰", "callback_data": cb("p") }),
+            json!({ "text": "🚫", "callback_data": cb("x") }),
+        ];
+        if is_single_student(o) {
+            row.push(json!({ "text": "📋", "callback_data": cb("h") }));
+        }
+        rows.push(json!(row));
     }
     if rows.is_empty() {
         None

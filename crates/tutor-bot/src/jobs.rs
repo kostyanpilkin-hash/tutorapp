@@ -47,6 +47,9 @@ pub trait JobsStore {
     fn occurrences(&self, tz: chrono_tz::Tz, from: NaiveDate, to: NaiveDate) -> Result<Vec<Occ>, String>;
     /// Numeric callback handle for an occurrence id (see module docs).
     fn create_ref(&self, occ_id: &str) -> i64;
+    /// True when the occurrence has exactly one student — homework actions
+    /// exist only for those in T1 (groups are not implemented yet).
+    fn single_student(&self, occ: &Occ) -> bool;
 }
 
 /// Quiet hours: `from`/`to` are hours, equal bounds mean off. Handles both
@@ -112,7 +115,7 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
     for (o, m) in due_reminders(&occs, &offs, now) {
         let key = format!("rem:{}:{}:{}", o.id, o.start, m);
         if !store.sent_mark(&key)? { continue; }
-        let markup = Some(messages::actions_markup(&t, store.create_ref(&o.id)));
+        let markup = Some(messages::actions_markup(&t, store.create_ref(&o.id), store.single_student(o)));
         let text = messages::reminder_text(&t, o, tz, &fields, m);
         let _ = bot.send(chat, &text, markup, false).await;
     }
