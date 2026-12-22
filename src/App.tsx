@@ -18,6 +18,7 @@ import { TodayWidget } from "@/components/TodayWidget";
 import { LessonFormDialog } from "@/components/lesson/LessonFormDialog";
 import { RescheduleDialog } from "@/components/lesson/RescheduleDialog";
 import { LessonCockpit } from "@/components/lesson/LessonCockpit";
+import { LessonWrapUpDialog } from "@/components/lesson/LessonWrapUpDialog";
 import { SettingsPanel } from "@/components/settings/SettingsPanel";
 import { WeekView, MonthView } from "@/components/calendar/CalendarViews";
 const FinancePanel = lazy(() =>
@@ -394,6 +395,7 @@ export default function App() {
         />
         <RescheduleDialog />
         <LessonCockpit />
+        <LessonWrapUpDialog />
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
