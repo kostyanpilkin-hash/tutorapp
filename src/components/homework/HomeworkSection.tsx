@@ -43,9 +43,11 @@ interface SectionProps {
   lessonKey?: string;
   /** full — student card/lesson window with add/edit/delete; check — cockpit, grading only */
   mode?: "full" | "check";
+  /** suppress the built-in header when the host already provides one */
+  hideHeader?: boolean;
 }
 
-export function HomeworkSection({ studentId, lessonKey, mode = "full" }: SectionProps) {
+export function HomeworkSection({ studentId, lessonKey, mode = "full", hideHeader = false }: SectionProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
@@ -219,12 +221,29 @@ export function HomeworkSection({ studentId, lessonKey, mode = "full" }: Section
 
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between">
-        <h4 className="flex items-center gap-1.5 font-medium">
-          <BookOpenCheck className="h-4 w-4 text-muted-foreground" />
-          {t("homework.title")}
-        </h4>
-        {mode === "full" && (
+      {!hideHeader && (
+        <div className="mb-2 flex items-center justify-between">
+          <h4 className="flex items-center gap-1.5 font-medium">
+            <BookOpenCheck className="h-4 w-4 text-muted-foreground" />
+            {t("homework.title")}
+          </h4>
+          {mode === "full" && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditing(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              {t("homework.add")}
+            </Button>
+          )}
+        </div>
+      )}
+      {hideHeader && mode === "full" && (
+        <div className="mb-2 flex justify-end">
           <Button
             size="sm"
             variant="outline"
@@ -236,8 +255,8 @@ export function HomeworkSection({ studentId, lessonKey, mode = "full" }: Section
             <Plus className="mr-1 h-4 w-4" />
             {t("homework.add")}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       {active.length === 0 && closed.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("homework.empty")}</p>
