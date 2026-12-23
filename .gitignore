@@ -32,3 +32,4 @@ tutor-scan.db*
 
 # graphify knowledge-graph output
 graphify-out/
+/sandbox/

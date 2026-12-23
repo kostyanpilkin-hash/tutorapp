@@ -79,7 +79,7 @@ pub async fn poll_loop(bot: Bot, run_id: u64) {
     }
 }
 
-async fn handle_update(bot: &Bot, u: Update) -> Result<(), String> {
+pub(crate) async fn handle_update(bot: &Bot, u: Update) -> Result<(), String> {
     if let Some(m) = u.message {
         handle_message(bot, m).await
     } else if let Some(cb) = u.callback_query {

@@ -60,6 +60,9 @@ impl Bot {
     }
 
     async fn call<T: for<'de> Deserialize<'de>>(&self, method: &str, body: Value) -> Result<T, String> {
+        if method != "getUpdates" {
+            crate::harness_capture(method, &body);
+        }
         let url = format!("https://api.telegram.org/bot{}/{}", self.token, method);
         let resp = self.http.post(url).json(&body).send().await.map_err(|e| e.to_string())?;
         let parsed: Resp<T> = resp.json().await.map_err(|e| e.to_string())?;
