@@ -571,6 +571,13 @@ fn parse_legacy_parents(raw: &str) -> (Option<String>, Option<String>, Option<St
 }
 
 fn migrate_v4_parent_fields(conn: &Connection) -> Result<(), String> {
+    let _ = conn.execute(
+        "ALTER TABLE students ADD COLUMN payment_reminder_mode TEXT NOT NULL DEFAULT 'manual' CHECK (payment_reminder_mode IN ('off','manual','after_lesson','weekly','monthly'))",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE students ADD COLUMN reminder_after_hours INTEGER NOT NULL DEFAULT 24", []);
+    let _ = conn.execute("ALTER TABLE students ADD COLUMN reminder_weekday INTEGER", []);
+    let _ = conn.execute("ALTER TABLE students ADD COLUMN reminder_month_day INTEGER", []);
     let _ = conn.execute("ALTER TABLE students ADD COLUMN parent_name TEXT", []);
     let _ = conn.execute("ALTER TABLE students ADD COLUMN parent_phone TEXT", []);
     let _ = conn.execute("ALTER TABLE students ADD COLUMN parent_messenger TEXT", []);

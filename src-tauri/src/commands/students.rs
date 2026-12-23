@@ -43,12 +43,39 @@ fn row_to_student(row: &Row) -> Result<Student, rusqlite::Error> {
         archived: row.get::<_, i64>(20)? != 0,
         created_at: row.get(21)?,
         updated_at: row.get(22)?,
+        payment_reminder_mode: row.get(23).unwrap_or_else(|_| "manual".to_string()),
+        reminder_after_hours: row.get(24).unwrap_or(24),
+        reminder_weekday: row.get(25).ok(),
+        reminder_month_day: row.get(26).ok(),
     })
+}
+
+/// Coherence of the payment-reminder rule: the mode decides which
+/// parameter must be present; out-of-range values are rejected, not clamped.
+pub(crate) fn validate_reminder_rule(mode: &str, hours: i64, weekday: Option<i64>, month_day: Option<i64>) -> Result<(), String> {
+    match mode {
+        "off" | "manual" => Ok(()),
+        "after_lesson" => {
+            if !(0..=720).contains(&hours) {
+                return Err("Срок после занятия — от 0 до 720 часов".into());
+            }
+            Ok(())
+        }
+        "weekly" => match weekday {
+            Some(d) if (1..=7).contains(&d) => Ok(()),
+            _ => Err("Для еженедельного напоминания нужен день недели".into()),
+        },
+        "monthly" => match month_day {
+            Some(d) if (1..=31).contains(&d) => Ok(()),
+            _ => Err("Для ежемесячного напоминания нужно число месяца".into()),
+        },
+        _ => Err("Неизвестный режим напоминаний об оплате".into()),
+    }
 }
 
 const STUDENT_SELECT: &str = "SELECT id, name, phone, email, messenger, parents, parent_name, parent_phone, parent_messenger, birth_date, notes,
     lesson_note, timezone, default_cost, default_currency, default_link, default_duration, color, photo_path,
-    paid_lessons, archived, created_at, updated_at";
+    paid_lessons, archived, created_at, updated_at, payment_reminder_mode, reminder_after_hours, reminder_weekday, reminder_month_day";
 
 fn next_color(conn: &rusqlite::Connection) -> String {
     let count: i64 = conn
@@ -156,21 +183,23 @@ pub fn update_student(
     if let Err(errors) = input.validate() {
         return Err(format!("Ошибка валидации: {}", errors));
     }
+    validate_reminder_rule(&input.payment_reminder_mode, input.reminder_after_hours, input.reminder_weekday, input.reminder_month_day)?;
     let now = Utc::now().to_rfc3339();
     state.pool.with_conn(|conn| {
-        let (old_currency, old_cost, old_link): (Option<String>, Option<f64>, Option<String>) = conn
+        let (old_currency, old_cost, old_link, old_reminder): (Option<String>, Option<f64>, Option<String>, Option<String>) = conn
             .query_row(
-                "SELECT default_currency, default_cost, default_link FROM students WHERE id = ?1",
+                "SELECT default_currency, default_cost, default_link, payment_reminder_mode FROM students WHERE id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
-            .unwrap_or((None, None, None));
+            .unwrap_or((None, None, None, None));
 
         conn.execute(
             "UPDATE students SET name=?2, phone=?3, email=?4, messenger=?5, parents=?6,
              parent_name=?7, parent_phone=?8, parent_messenger=?9, birth_date=?10, notes=?11,
              lesson_note=?12, timezone=?13, default_cost=?14, default_currency=?15, default_link=?16,
-             default_duration=?17, color=?18, paid_lessons=?19, updated_at=?20 WHERE id=?1",
+             default_duration=?17, color=?18, paid_lessons=?19, updated_at=?20,
+             payment_reminder_mode=?21, reminder_after_hours=?22, reminder_weekday=?23, reminder_month_day=?24 WHERE id=?1",
             params![
                 id,
                 input.name,
@@ -192,6 +221,10 @@ pub fn update_student(
                 input.color,
                 input.paid_lessons,
                 now,
+                input.payment_reminder_mode,
+                input.reminder_after_hours,
+                input.reminder_weekday,
+                input.reminder_month_day,
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -248,6 +281,19 @@ pub fn update_student(
             super::lessons::log_activity(
                 conn, "student", "settings_changed", Some(&id), Some(&sname),
                 Some("default_link"), old_link.as_deref(), input.default_link.as_deref(), None,
+            );
+        }
+        if old_reminder.as_deref() != Some(input.payment_reminder_mode.as_str()) {
+            let _ = conn.execute(
+                "INSERT INTO student_settings_log (id, student_id, field, old_value, new_value, changed_at)
+                 VALUES (?1, ?2, 'payment_reminder_mode', ?3, ?4, ?5)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    id,
+                    old_reminder,
+                    input.payment_reminder_mode,
+                    now,
+                ],
             );
         }
         Ok(())
@@ -599,3 +645,23 @@ pub(crate) fn student_finance(conn: &rusqlite::Connection, student_id: &str) -> 
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::validate_reminder_rule;
+
+    #[test]
+    fn reminder_rule_validation() {
+        assert!(validate_reminder_rule("manual", 24, None, None).is_ok());
+        assert!(validate_reminder_rule("off", 24, None, None).is_ok());
+        assert!(validate_reminder_rule("after_lesson", 0, None, None).is_ok());
+        assert!(validate_reminder_rule("after_lesson", 721, None, None).is_err());
+        assert!(validate_reminder_rule("weekly", 24, Some(5), None).is_ok());
+        assert!(validate_reminder_rule("weekly", 24, None, None).is_err());
+        assert!(validate_reminder_rule("weekly", 24, Some(8), None).is_err());
+        assert!(validate_reminder_rule("monthly", 24, None, Some(15)).is_ok());
+        assert!(validate_reminder_rule("monthly", 24, None, Some(32)).is_err());
+        assert!(validate_reminder_rule("monthly", 24, None, None).is_err());
+        assert!(validate_reminder_rule("nonsense", 24, None, None).is_err());
+    }
+}
