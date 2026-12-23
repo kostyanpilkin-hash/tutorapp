@@ -1,5 +1,5 @@
-mod handlers;
-mod jobs;
+pub(crate) mod handlers;
+pub(crate) mod jobs;
 #[cfg(test)]
 mod golden;
 

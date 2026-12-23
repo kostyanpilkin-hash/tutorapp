@@ -1,4 +1,5 @@
 mod commands;
+mod testharness;
 mod db;
 mod domain;
 mod http_server;
@@ -24,14 +25,18 @@ use tauri_plugin_notification::NotificationExt;
 pub fn run() {
     let state = init_db().expect("Failed to initialize database");
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let mut builder = tauri::Builder::default();
+    // Sandbox instances (TUTOR_APP_DATA_DIR set) must start freely next to the main app.
+    if std::env::var_os("TUTOR_APP_DATA_DIR").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // If user launches the app again, focus the already opened window.
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
@@ -115,6 +120,14 @@ pub fn run() {
             get_student_photo_data_url,
         ])
         .setup(|app| {
+        // Sandbox instance: mark the window and start the test harness server.
+        if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title("🧪 ПЕСОЧНИЦА — TutorApp");
+            }
+            crate::testharness::spawn();
+        }
+
             http_server::maybe_start();
             tauri::async_runtime::spawn(async { telegram::start_bot().await });
             let open_item = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
@@ -123,7 +136,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("TutorApp");
+                .tooltip(if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() { "🧪 ПЕСОЧНИЦА — TutorApp" } else { "TutorApp" });
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }

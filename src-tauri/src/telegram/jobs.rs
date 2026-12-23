@@ -108,8 +108,13 @@ impl JobsStore for SqliteJobs {
 }
 
 async fn tick_once(bot: &Bot) -> Result<(), String> {
+    tick_once_at(bot, chrono::Utc::now()).await
+}
+
+/// Test-harness entry: run one jobs tick as if "now" were the given instant.
+pub(crate) async fn tick_once_at(bot: &Bot, now: chrono::DateTime<chrono::Utc>) -> Result<(), String> {
     let conn = open_db()?;
     let tz = occurrences::timezone(&conn);
     let store = SqliteJobs { conn };
-    tutor_bot::jobs::tick(bot, store, tz, chrono::Utc::now()).await
+    tutor_bot::jobs::tick(bot, store, tz, now).await
 }
