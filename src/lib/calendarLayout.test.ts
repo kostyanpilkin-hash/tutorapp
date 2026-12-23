@@ -34,6 +34,7 @@ function lessonAt(hours: number, minutes = 0): Lesson {
     reminders: [],
     createdAt: "",
     updatedAt: "",
+    startedAt: null,
   };
 }
 

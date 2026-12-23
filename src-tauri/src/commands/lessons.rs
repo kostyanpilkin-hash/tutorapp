@@ -24,7 +24,7 @@ pub(crate) use repo::{
 };
 use repo::prepaid_flagged_students;
 
-const LESSON_SELECT: &str = "SELECT id, student_name, subject, start_at, duration_minutes, cost, currency, link, notes, materials, materials_link, status, payment_status, recurrence_rule, recurrence_parent_id, recurrence_instance_date, color, created_at, updated_at";
+const LESSON_SELECT: &str = "SELECT id, student_name, subject, start_at, duration_minutes, cost, currency, link, notes, materials, materials_link, status, payment_status, recurrence_rule, recurrence_parent_id, recurrence_instance_date, color, created_at, updated_at, started_at";
 #[tauri::command]
 pub fn get_lessons(
     state: tauri::State<AppState>,
@@ -1654,4 +1654,41 @@ mod tests {
             .unwrap();
         assert_eq!(lesson_payment, "unpaid");
     }
+}
+
+/// «Начать занятие»: фиксирует первый факт старта в `started_at` —
+/// повторные открытия кабины отметку не двигают, поэтому «начать» один
+/// и тот же урок сто раз не выйдет. Экземпляры серий материализуются
+/// так же, как при отметках статусов.
+#[tauri::command]
+pub fn start_lesson(
+    state: tauri::State<AppState>,
+    lesson_id: String,
+    instance_date: Option<String>,
+) -> Result<(), String> {
+    state.pool.with_conn(|conn| {
+        let tz = crate::occurrences::timezone(conn);
+        let occ_id = match lesson_id.split_once("::") {
+            Some((parent, iso)) => {
+                let raw = instance_date
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| iso.to_string());
+                let dt = raw
+                    .parse::<DateTime<Utc>>()
+                    .or_else(|_| iso.parse::<DateTime<Utc>>())
+                    .map_err(|e| e.to_string())?;
+                let local = dt.with_timezone(&tz).date_naive();
+                format!("{parent}@{}", local.format("%Y%m%d"))
+            }
+            None => lesson_id.clone(),
+        };
+        let row_id = crate::occurrences::materialize(conn, &occ_id, tz)?;
+        conn.execute(
+            "UPDATE lessons SET started_at = COALESCE(started_at, ?2) WHERE id = ?1",
+            params![row_id, Utc::now().to_rfc3339()],
+        )
+        .map_err(|e| e.to_string())?;
+        log_activity(conn, "lesson", "started", Some(&row_id), None, None, None, None, Some("app"));
+        Ok(())
+    })
 }

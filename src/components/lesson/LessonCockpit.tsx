@@ -27,6 +27,18 @@ export const useCockpitStore = create<CockpitState>((set) => ({
 }));
 
 /**
+ * Открытие кабины — единственная точка записи факта старта: бэкенд хранит
+ * первый `started_at` и не даёт «начать» одно занятие повторно. Запись не
+ * блокирует окно: даже при ошибке сети кабина открывается.
+ */
+export function openLessonCockpit(lesson: Lesson) {
+  void api
+    .startLesson(lesson.id, lesson.recurrenceInstanceDate || undefined)
+    .catch(() => {});
+  useCockpitStore.getState().open(lesson);
+}
+
+/**
  * «Начать занятие» overlay: homework to check plus the contextual notes
  * (the student's lesson note and the lesson's own note). Writes nothing
  * by itself — only the grading actions inside do.
