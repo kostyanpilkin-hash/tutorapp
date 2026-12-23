@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { format, parseISO, addMonths, subYears, startOfDay, endOfDay } from "date-fns";
 import { ru, enUS, be as beLocale } from "date-fns/locale";
-import {
-  Archive,
+import { BellRing, Archive,
   ArchiveRestore,
   Cake,
   CheckCircle2,
@@ -25,8 +24,7 @@ import {
   User,
   Users,
   Wallet,
-  type LucideIcon,
-} from "lucide-react";
+  type LucideIcon, } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Lesson } from "@/types/lesson";
 import type { Student } from "@/types/student";
@@ -43,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { ReviewFeed } from "@/components/reviews/ReviewFeed";
+import { remindAboutPayment } from "@/components/finance/PaymentRemindDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -681,6 +680,14 @@ export function StudentsPanel({ onOpenLesson, onCreateLesson, focusStudent }: Pr
                       {t("students.applyPrepaid")}
                     </Button>
                   )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void remindAboutPayment(selected.id, t)}
+                  >
+                    <BellRing className="mr-1 h-4 w-4" />
+                    {t("payremind.remind")}
+                  </Button>
                 </div>
                 <div className="grid gap-2 md:grid-cols-3">
                   <AmountBlock title={t("finance.earned")} items={finance.earned} icon={TrendingUp} className="border-green-500/30 bg-green-500/10" locale={numberLocaleFromLang(i18n.language)} />
