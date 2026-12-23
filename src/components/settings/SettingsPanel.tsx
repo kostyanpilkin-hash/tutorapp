@@ -55,6 +55,7 @@ import { COMMON_TIMEZONES, getTimezoneOffset } from "@/lib/contacts";
 import { CURRENCIES } from "@/lib/money";
 import { ThemePreview } from "@/components/settings/ThemePreview";
 import { ThemePickerDialog } from "@/components/settings/ThemePickerDialog";
+import { PaymentTemplatesSettings } from "@/components/settings/PaymentTemplatesSettings";
 import i18n from "@/i18n";
 
 const SECTIONS = [
@@ -602,6 +603,12 @@ export function SettingsPanel() {
     </div>
   );
 
+  const paymentTemplatesSection = (
+    <div className="rounded-lg border border-border p-3 space-y-3">
+      <PaymentTemplatesSettings />
+    </div>
+  );
+
   const integrationsSection = (
     <>
       <div className="rounded-lg border border-border p-3 space-y-2">
@@ -837,7 +844,12 @@ export function SettingsPanel() {
           {section === "appearance" && appearanceSection}
           {section === "lessons" && lessonsSection}
           {section === "reminders" && remindersSection}
-          {section === "templates" && templatesSection}
+          {section === "templates" && (
+            <>
+              {templatesSection}
+              {paymentTemplatesSection}
+            </>
+          )}
           {section === "integrations" && integrationsSection}
           {section === "data" && dataSection}
           {section === "about" && aboutSection}
