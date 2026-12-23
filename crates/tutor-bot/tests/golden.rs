@@ -4,7 +4,7 @@
 
 use chrono::{Duration, NaiveDate};
 use serde_json::json;
-use tutor_bot::messages::{
+use tutor_bot::messages::{MonthStats, stats_message,
     actions_markup, day_actions_markup, day_message, debts_message, hw_confirmation,
     after_done_markup, digest_homework_line, hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text,
     review_confirmation, review_student_markup, review_text_markup, settings_markup,
@@ -371,4 +371,26 @@ fn digest_line_only_when_count_positive() {
     let t = t_ru();
     assert_eq!(digest_homework_line(&t, 0), None);
     assert_eq!(digest_homework_line(&t, 3), Some("📋 домашек к проверке сегодня: 3".to_string()));
+}
+
+#[test]
+fn golden_stats_message() {
+    let t = t_ru();
+    let st = MonthStats {
+        done: 12,
+        students: 5,
+        earned: vec![("BYN".into(), 480.0)],
+        expected: vec![("BYN".into(), 160.0)],
+        debt: vec![("BYN".into(), 90.0), ("USD".into(), 50.0)],
+    };
+    let got = stats_message(&t, "октябрь", &st);
+    assert!(got.contains("📊 Статистика · октябрь"), "{got}");
+    assert!(got.contains("✅ Проведено занятий: 12"), "{got}");
+    assert!(got.contains("👤 Учеников занималось: 5"), "{got}");
+    assert!(got.contains("Начислено: 480 BYN"), "{got}");
+    assert!(got.contains("Впереди до конца месяца: 160 BYN"), "{got}");
+    assert!(got.contains("Живой долг: 90 BYN + 50 USD"), "{got}");
+
+    let empty = MonthStats { done: 0, students: 0, earned: vec![], expected: vec![], debt: vec![] };
+    assert!(stats_message(&t, "октябрь", &empty).contains("разворачивается"));
 }

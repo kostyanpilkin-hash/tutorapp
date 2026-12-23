@@ -138,6 +138,8 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
         "evening"
     } else if normalized == t.debts().to_lowercase() || normalized == "/debts" {
         "debts"
+    } else if normalized == t.stats().to_lowercase() || normalized == "/stats" {
+        "stats"
     } else if normalized == t.settings().to_lowercase() || normalized == "/settings" {
         "settings"
     } else {
@@ -209,12 +211,20 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
 
     match kind {
         "today" => {
+            // Smart «today»: once every lesson of the day is finished there is
+            // nothing actionable left — the command answers with tomorrow's
+            // card honestly titled «Завтра».
             let occs = day_occurrences(&conn, today)?;
-            let mut markup = messages::reply_keyboard(&t);
-            if let Some(inline) = day_actions(&conn, &occs, tz) {
-                markup = inline;
-            }
-            bot.send(chat_id, &messages::day_message(&t, today, &occs, tz, &fields, t.today()), Some(markup), true).await?;
+            let all_done = !occs.is_empty() && occs.iter().all(|o| o.status != "scheduled");
+            let (date, title) = if all_done { (today + Duration::days(1), t.tomorrow()) } else { (today, t.today()) };
+            let occs = if all_done { day_occurrences(&conn, date)? } else { occs };
+            let markup = day_actions(&conn, &occs, tz).unwrap_or(Value::Null);
+            bot.send(
+                chat_id,
+                &messages::day_message(&t, date, &occs, tz, &fields, title),
+                if markup.is_null() { None } else { Some(markup) },
+                true,
+            ).await?;
         }
         "tomorrow" => {
             let d = today + Duration::days(1);
@@ -235,10 +245,15 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
         }
         "evening" => {
             let occs = day_occurrences(&conn, today)?;
-            bot.send(chat_id, &messages::evening_summary(&t, &occs, &fields), None, true).await?;
+            let now = Utc::now();
+            let markup = if messages::unmarked_count(&occs, now) > 0 { day_actions(&conn, &occs, tz) } else { None };
+            bot.send(chat_id, &messages::evening_summary(&t, &occs, &fields, now), markup, true).await?;
         }
         "debts" => {
             bot.send(chat_id, &debts_message(&t, &conn)?, None, true).await?;
+        }
+        "stats" => {
+            bot.send(chat_id, &stats_message(&t, &conn, tz)?, None, true).await?;
         }
         "settings" => {
             let offs = offsets(&conn);
@@ -250,6 +265,58 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Month summary of the «📊 Статистика» command: lessons and money of the
+/// current month plus the live debt. Aggregation lives here, formatting is
+/// shared and tested.
+fn stats_message(t: &super::texts::T, conn: &Connection, tz: chrono_tz::Tz) -> Result<String, String> {
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let first = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).ok_or("bad month")?;
+    let last = if today.month() == 12 {
+        NaiveDate::from_ymd_opt(today.year() + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1)
+    }.and_then(|d| d.pred_opt()).ok_or("bad month end")?;
+    let occs = occurrences::collect(conn, tz, first, last)?;
+    let done_list: Vec<&Occ> = occs.iter().filter(|o| o.status == "completed" || o.status == "no_show").collect();
+    let mut students: Vec<String> = Vec::new();
+    for o in &done_list {
+        let key = o.name.to_lowercase();
+        if !students.contains(&key) {
+            students.push(key);
+        }
+    }
+    let mut earned: Vec<(String, f64)> = Vec::new();
+    for o in done_list.iter().filter(|o| o.cost > 0.0) {
+        match earned.iter_mut().find(|(c, _)| *c == o.currency) {
+            Some((_, v)) => *v += o.cost,
+            None => earned.push((o.currency.clone(), o.cost)),
+        }
+    }
+    let mut expected: Vec<(String, f64)> = Vec::new();
+    for o in occs.iter().filter(|o| o.status == "scheduled" && o.cost > 0.0) {
+        match expected.iter_mut().find(|(c, _)| *c == o.currency) {
+            Some((_, v)) => *v += o.cost,
+            None => expected.push((o.currency.clone(), o.cost)),
+        }
+    }
+    let mut debt: Vec<(String, f64)> = Vec::new();
+    for d in crate::commands::finance::debt_lessons(conn)?.into_iter().filter(|d| !d.debt_archived) {
+        match debt.iter_mut().find(|(c, _)| *c == d.currency) {
+            Some((_, v)) => *v += d.cost,
+            None => debt.push((d.currency.clone(), d.cost)),
+        }
+    }
+    let st = messages::MonthStats {
+        done: occs.iter().filter(|o| o.status == "completed").count() as i64,
+        students: students.len() as i64,
+        earned,
+        expected,
+        debt,
+    };
+    let month = format!("{} {}", messages::month_name(t, today.month()), today.year());
+    Ok(messages::stats_message(t, &month, &st))
 }
 
 /// The debts list of the shared builder fed from the local database:

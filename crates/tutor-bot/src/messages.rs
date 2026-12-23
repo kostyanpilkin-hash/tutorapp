@@ -346,7 +346,7 @@ fn weekday_full(t: &T, d: NaiveDate) -> &'static str {
 }
 
 /// Month name in genitive for ru/be ("30 октября"), nominative for en.
-fn month_name(t: &T, m: u32) -> &'static str {
+pub fn month_name(t: &T, m: u32) -> &'static str {
     let (ru, en, be) = match m {
         1 => ("января", "January", "студзеня"),
         2 => ("февраля", "February", "лютага"),
@@ -401,7 +401,7 @@ pub fn week_message(t: &T, start: NaiveDate, occs: &[Occ], tz: chrono_tz::Tz, fi
     s.trim_end().to_string()
 }
 
-pub fn evening_summary(t: &T, occs: &[Occ], fields: &[String]) -> String {
+pub fn evening_summary(t: &T, occs: &[Occ], fields: &[String], now: DateTime<Utc>) -> String {
     let done = occs.iter().filter(|o| o.status == "completed").count();
     let noshow = occs.iter().filter(|o| o.status == "no_show").count();
     let cancelled = occs.iter().filter(|o| o.status == "cancelled").count();
@@ -416,7 +416,67 @@ pub fn evening_summary(t: &T, occs: &[Occ], fields: &[String]) -> String {
             s.push_str(&format!("• {}{}\n", esc(&o.name), if fields.iter().any(|f| f == "cost") && o.cost > 0.0 { format!(" — {} {}", o.cost, esc(&o.currency)) } else { String::new() }));
         }
     }
+    let unmarked = occs
+        .iter()
+        .filter(|o| o.status == "scheduled" && o.start_utc + Duration::minutes(o.duration_minutes) <= now)
+        .count() as i64;
+    if unmarked > 0 {
+        s.push_str(&format!("
+{}", t.unmarked_line(unmarked)));
+    }
     s
+}
+
+/// Count of ended-but-unmarked lessons — the host uses it to decide
+/// whether the evening digest gets the action buttons attached.
+pub fn unmarked_count(occs: &[Occ], now: DateTime<Utc>) -> usize {
+    occs.iter()
+        .filter(|o| o.status == "scheduled" && o.start_utc + Duration::minutes(o.duration_minutes) <= now)
+        .count()
+}
+
+// ---------- month stats ----------
+
+/// Numbers of the month-summary card, aggregated by the host.
+pub struct MonthStats {
+    pub done: i64,
+    pub students: i64,
+    /// Accrued over completed/no-show lessons, one sum per currency.
+    pub earned: Vec<(String, f64)>,
+    /// Still scheduled this month, one sum per currency.
+    pub expected: Vec<(String, f64)>,
+    /// Live debt totals per currency (archived excluded by the host).
+    pub debt: Vec<(String, f64)>,
+}
+
+fn sums_line(parts: &mut Vec<String>, label: &str, sums: &[(String, f64)]) {
+    if sums.is_empty() {
+        return;
+    }
+    let joined = sums
+        .iter()
+        .map(|(cur, v)| format!("{} {}", v, esc(cur)))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    parts.push(format!("{label}: {joined}"));
+}
+
+/// «📊 Статистика» — the month at a glance: how many lessons happened,
+/// what they amount to, what is still ahead and what is owed. Quiet when
+/// the month has not started yielding numbers yet.
+pub fn stats_message(t: &T, month: &str, st: &MonthStats) -> String {
+    let head = format!("<b>{} · {}</b>", t.stats(), month);
+    if st.done == 0 && st.earned.is_empty() && st.expected.is_empty() {
+        return format!("{head}
+{}", t.st_empty());
+    }
+    let mut lines: Vec<String> = vec![t.st_done_line(st.done), t.st_students_line(st.students)];
+    sums_line(&mut lines, t.st_earned(), &st.earned);
+    sums_line(&mut lines, t.st_expected(), &st.expected);
+    sums_line(&mut lines, t.st_debt(), &st.debt);
+    format!("{head}
+{}", lines.join("
+"))
 }
 
 // ---------- debts ----------

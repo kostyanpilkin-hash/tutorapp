@@ -261,6 +261,7 @@ const be = {
     tgFieldsHint: "Імя і час паказваюцца заўсёды",
     tgOffsetsTitle: "Нагадванні бота за",
     tgDigest: "Ранішняя зводка",
+    tgEvening: "Вячэрняя зводка",
     tgQuiet: "Ціхія гадзіны",
     tgField: {
       student: "Вучань",

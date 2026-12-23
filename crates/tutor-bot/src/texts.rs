@@ -40,9 +40,9 @@ impl T {
     pub fn evening_digest(&self) -> &'static str { self.s("🌙 Вечерний итог", "🌙 Evening digest", "🌙 Вячэрні вынік") }
     pub fn debts(&self) -> &'static str { self.s("💸 Должники", "💸 Debts", "💸 Пазальнікі") }
     pub fn settings(&self) -> &'static str { self.s("⚙️ Настройки", "⚙️ Settings", "⚙️ Налады") }
-    pub fn free_day(&self) -> &'static str { self.s("Сегодня свободно 🎉", "No lessons today 🎉", "Сёння вольна 🎉") }
-    pub fn no_lessons(&self) -> &'static str { self.s("Занятий нет.", "No lessons.", "Заняткаў няма.") }
-    pub fn no_debts(&self) -> &'static str { self.s("Должников нет ✅", "No debts ✅", "Пазальнікаў няма ✅") }
+    pub fn free_day(&self) -> &'static str { self.s("Сегодня свободно — можно выдохнуть 🌿", "No lessons today — breathe easy 🌿", "Сёння вольна — можна выдыхнуць 🌿") }
+    pub fn no_lessons(&self) -> &'static str { self.s("Занятий нет — день твой.", "No lessons — the day is yours.", "Заняткаў няма — дзень твой.") }
+    pub fn no_debts(&self) -> &'static str { self.s("Должников нет — порядок ✅", "No debts — all square ✅", "Пазальнікаў няма — парадак ✅") }
     pub fn done(&self) -> &'static str { self.s("✅ Проведено", "✅ Done", "✅ Праведзена") }
     pub fn no_show(&self) -> &'static str { self.s("❌ Не состоялось", "❌ No-show", "❌ Не адбылося") }
     pub fn paid(&self) -> &'static str { self.s("💰 Оплачено", "💰 Paid", "💰 Аплачана") }
@@ -182,6 +182,16 @@ impl T {
             L::Be => format!("{n} праведзена"),
         }
     }
+    pub fn unmarked_line(&self, n: i64) -> String { match self.0 { L::Ru => format!("🕐 Без отметки: {n} — отметьте кнопками ниже"), L::En => format!("🕐 Unmarked: {n} — mark them with the buttons below"), L::Be => format!("🕐 Без адзнакі: {n} — адзначце кнопкамі ніжэй") } }
+
+    pub fn stats(&self) -> &'static str { self.s("📊 Статистика", "📊 Stats", "📊 Статыстыка") }
+    pub fn st_done_line(&self, n: i64) -> String { match self.0 { L::Ru => format!("✅ Проведено занятий: {n}"), L::En => format!("✅ Lessons done: {n}"), L::Be => format!("✅ Праведзена заняткаў: {n}") } }
+    pub fn st_earned(&self) -> &'static str { self.s("Начислено", "Earned", "Налічана") }
+    pub fn st_expected(&self) -> &'static str { self.s("Впереди до конца месяца", "Ahead this month", "Наперадзе да канца месяца") }
+    pub fn st_students_line(&self, n: i64) -> String { match self.0 { L::Ru => format!("👤 Учеников занималось: {n}"), L::En => format!("👤 Students taught: {n}"), L::Be => format!("👤 Вучняў займалася: {n}") } }
+    pub fn st_debt(&self) -> &'static str { self.s("Живой долг", "Live debt", "Жывы доўг") }
+    pub fn st_empty(&self) -> &'static str { self.s("Месяц только разворачивается — цифры появятся после первых занятий.", "The month is just unfolding — numbers will appear after the first lessons.", "Месяц толькі разгортваецца — лічбы з'явяцца пасля першых заняткаў.") }
+
     pub fn stats_left(&self, n: usize) -> String {
         match self.0 {
             L::Ru => format!("{n} впереди"),

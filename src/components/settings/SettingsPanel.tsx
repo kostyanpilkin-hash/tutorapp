@@ -221,10 +221,12 @@ export function SettingsPanel() {
     queryFn: () => api.tgPreferences(),
   });
   const [digestPanelHost, setDigestPanelHost] = useState<HTMLDivElement | null>(null);
+  const [eveningPanelHost, setEveningPanelHost] = useState<HTMLDivElement | null>(null);
   const tgPrefs = tgPrefsQuery.data ?? {
     offsets: [60],
     fields: ["student", "time", "link", "subject"],
     digest_time: "09:00",
+    evening_time: "21:00",
     quiet_from: "23",
     quiet_to: "7",
   };
@@ -744,6 +746,25 @@ export function SettingsPanel() {
             </div>
           </div>
           <div ref={setDigestPanelHost} className="flex justify-end empty:hidden" />
+          <div className="flex items-center justify-between py-0.5">
+            <label htmlFor="tg-evening-time" className="text-sm">{t("settings.tgEvening")}</label>
+            <div className="flex items-center gap-2">
+              <div className="w-28">
+                <TimePicker
+                  id="tg-evening-time"
+                  value={tgPrefs.evening_time || "21:00"}
+                  disabled={tgPrefs.evening_time === ""}
+                  onChange={(v) => void saveTgPref("tg_evening_time", v)}
+                  panelHost={eveningPanelHost}
+                />
+              </div>
+              <Switch
+                checked={tgPrefs.evening_time !== ""}
+                onCheckedChange={(v) => void saveTgPref("tg_evening_time", v ? "21:00" : "")}
+              />
+            </div>
+          </div>
+          <div ref={setEveningPanelHost} className="flex justify-end empty:hidden" />
           <div className="flex items-center justify-between py-0.5">
             <span className="text-sm">{t("settings.tgQuiet")}</span>
             <div className="flex items-center gap-1.5">

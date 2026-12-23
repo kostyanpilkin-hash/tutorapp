@@ -261,6 +261,7 @@ const en = {
     tgFieldsHint: "Name and time are always shown",
     tgOffsetsTitle: "Bot reminders before",
     tgDigest: "Morning digest",
+    tgEvening: "Evening summary",
     tgQuiet: "Quiet hours",
     tgField: {
       student: "Student",
