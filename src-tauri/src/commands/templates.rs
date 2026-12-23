@@ -34,6 +34,7 @@ fn row_to_template(row: &Row) -> Result<PaymentTemplate, rusqlite::Error> {
 }
 
 /// Pure substitution — no escaping, see the module contract.
+#[allow(dead_code)] // consumed by payment reminders (manual send + jobs)
 pub(crate) fn render_template(template: &str, name: &str, amount: &str, count: i64) -> String {
     template
         .replace("{имя}", name)
@@ -41,11 +42,13 @@ pub(crate) fn render_template(template: &str, name: &str, amount: &str, count: i
         .replace("{занятия}", &count.to_string())
 }
 
+#[allow(dead_code)] // consumed by payment reminders (manual send + jobs)
 fn esc_html(s: &str) -> String {
     tutor_bot::api::esc(s)
 }
 
 /// HTML-safe rendering for the bot: values escaped, body trusted.
+#[allow(dead_code)] // consumed by payment reminders (manual send + jobs)
 pub(crate) fn render_template_html(template: &str, name: &str, amount: &str, count: i64) -> String {
     render_template(template, &esc_html(name), &esc_html(amount), count)
 }
@@ -144,6 +147,7 @@ pub(crate) fn set_default_template(conn: &Connection, id: &str) -> Result<(), St
 
 /// The template automation and the manual button render with: the flagged
 /// default, falling back to the system one — which can never be deleted.
+#[allow(dead_code)] // consumed by payment reminders (manual send + jobs)
 pub(crate) fn default_template(conn: &Connection) -> Result<PaymentTemplate, String> {
     let all = list_templates(conn)?;
     all.iter()
@@ -189,7 +193,7 @@ pub(crate) fn set_phrases(conn: &Connection, phrases: &[String]) -> Result<(), S
 
 #[tauri::command]
 pub fn payment_template_list(state: tauri::State<AppState>) -> Result<Vec<PaymentTemplate>, String> {
-    state.pool.with_conn(|conn| list_templates(conn))
+    state.pool.with_conn(list_templates)
 }
 
 #[tauri::command]
