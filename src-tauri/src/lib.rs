@@ -54,6 +54,7 @@ pub fn run() {
             delete_lesson_series_from_instance,
             restore_lesson_archive,
             update_lesson_status,
+            start_lesson,
             check_overlaps,
             get_today_lessons,
             get_fired_reminders,

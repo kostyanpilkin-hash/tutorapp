@@ -74,6 +74,7 @@ pub(crate) fn row_to_lesson(conn: &Connection, row: &Row) -> Result<Lesson, rusq
         color: row.get(16)?,
         created_at: row.get(17)?,
         updated_at: row.get(18)?,
+        started_at: row.get(19).unwrap_or(None),
         reminders,
         students,
     })

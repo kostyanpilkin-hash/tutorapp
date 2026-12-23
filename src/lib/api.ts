@@ -45,6 +45,8 @@ export const api = {
     call(() => invoke<Lesson[]>("get_expanded_lessons", { from, to })),
 
   getLesson: (id: string) => call(() => invoke<Lesson>("get_lesson", { id })),
+  startLesson: (lessonId: string, instanceDate?: string) =>
+    call(() => invoke<void>("start_lesson", { lessonId, instanceDate })),
 
   createLesson: (input: LessonInput) =>
     call(() => invoke<Lesson>("create_lesson", { input })),

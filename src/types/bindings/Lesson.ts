@@ -2,4 +2,4 @@
 import type { LessonStudent } from "./LessonStudent";
 import type { Reminder } from "./Reminder";
 
-export type Lesson = { id: string, studentName: string, subject: string, startAt: string, durationMinutes: number, cost: number | null, currency: string | null, link: string | null, notes: string, materials: string, materialsLink: string | null, status: string, paymentStatus: string, recurrenceRule: string | null, recurrenceParentId: string | null, recurrenceInstanceDate: string | null, color: string | null, students: Array<LessonStudent>, reminders: Array<Reminder>, createdAt: string, updatedAt: string, };
+export type Lesson = { id: string, studentName: string, subject: string, startAt: string, durationMinutes: number, cost: number | null, currency: string | null, link: string | null, notes: string, materials: string, materialsLink: string | null, status: string, paymentStatus: string, recurrenceRule: string | null, recurrenceParentId: string | null, recurrenceInstanceDate: string | null, color: string | null, students: Array<LessonStudent>, reminders: Array<Reminder>, startedAt: string | null, createdAt: string, updatedAt: string, };

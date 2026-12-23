@@ -30,6 +30,7 @@ function lesson(students: LessonStudent[], extra: Partial<Lesson> = {}): Lesson 
     reminders: [],
     createdAt: "",
     updatedAt: "",
+    startedAt: null,
     ...extra,
   };
 }

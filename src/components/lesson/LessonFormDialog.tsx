@@ -43,7 +43,7 @@ import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { ReviewSection } from "@/components/reviews/ReviewSection";
 import { lessonIdentity } from "@/lib/review-utils";
-import { useCockpitStore } from "@/components/lesson/LessonCockpit";
+import { openLessonCockpit } from "@/components/lesson/LessonCockpit";
 import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import type { PaymentStatus } from "@/types/lesson";
@@ -1006,7 +1006,7 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => useCockpitStore.getState().open(lesson)}
+                  onClick={() => openLessonCockpit(lesson)}
                 >
                   <Play className="mr-1 h-4 w-4" />
                   {t("homework.startLesson")}

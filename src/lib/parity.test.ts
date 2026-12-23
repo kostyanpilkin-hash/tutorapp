@@ -231,6 +231,7 @@ function loadRows(): Lesson[] {
     reminders: [],
     createdAt: String(r.created_at ?? ""),
     updatedAt: String(r.updated_at ?? ""),
+    startedAt: null,
   }));
 }
 

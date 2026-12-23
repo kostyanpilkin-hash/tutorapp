@@ -53,6 +53,7 @@ pub struct Lesson {
     pub color: Option<String>,
     pub students: Vec<LessonStudent>,
     pub reminders: Vec<Reminder>,
+    pub started_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

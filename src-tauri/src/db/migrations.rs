@@ -189,6 +189,11 @@ pub fn run(conn: &Connection) -> Result<(), String> {
         [],
     );
 
+    let _ = conn.execute(
+        "ALTER TABLE lessons ADD COLUMN started_at TEXT",
+        [],
+    );
+
     migrate_reminder_snoozes(conn)?;
 
     migrate_v3_students(conn)?;

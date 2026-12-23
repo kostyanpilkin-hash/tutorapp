@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   CheckCircle2,
   Clock3,
+  Play,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -19,6 +20,8 @@ import { lessonDisplayColor, lessonStudentNames, lessonStudentNotes } from "@/ty
 import { LessonStatusBadges } from "@/components/lesson/LessonStatusBadges";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import { useLessonContextMenu } from "@/components/lesson/useLessonContextMenu";
+import { useCompleteLesson } from "@/components/lesson/useCompleteLesson";
+import { openLessonCockpit } from "@/components/lesson/LessonCockpit";
 import { Button } from "@/components/ui/button";
 import {
   copyLessonLink,
@@ -129,6 +132,7 @@ export function TodayWidget({
   const { t, i18n } = useTranslation();
   const locale = locales[i18n.language as keyof typeof locales] || ru;
   const { show } = useLessonContextMenu({ onOpen: onSelect });
+  const completeLesson = useCompleteLesson();
   const [now, setNow] = useState(() => new Date());
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set());
 
@@ -146,17 +150,31 @@ export function TodayWidget({
     return () => window.clearInterval(id);
   }, []);
 
-  const { referenceNow, current, upcoming, debtCount, doneCount } = useMemo(() => {
+  const { referenceNow, current, upcoming, debtCount, doneCount, startableId } = useMemo(() => {
     const referenceNow = isSameDay(activeDate, new Date()) ? now : startOfDay(activeDate);
     const current = lessons.filter((l) => isLessonNow(l, referenceNow));
     const upcoming = lessons.filter((l) => isLessonUpcoming(l, referenceNow));
+    // Правка недели обкатки: «Начать занятие» — видимая кнопка у одного
+    // ближайшего занятия в окне ±15 минут от старта и только в настоящем дне.
+    let startableId: string | null = null;
+    if (isSameDay(activeDate, new Date())) {
+      let bestDiff = Infinity;
+      for (const l of lessons) {
+        if (l.status !== "scheduled" || l.startedAt) continue;
+        const diffMin = Math.abs(referenceNow.getTime() - new Date(l.startAt).getTime()) / 60_000;
+        if (diffMin <= 15 && diffMin < bestDiff) {
+          bestDiff = diffMin;
+          startableId = l.id;
+        }
+      }
+    }
     const debtCount = lessons.filter(
       (l) =>
         (l.status === "completed" || l.status === "no_show") &&
         lessonPaymentStatus(l) === "unpaid",
     ).length;
     const doneCount = lessons.filter((l) => l.status === "completed").length;
-    return { referenceNow, current, upcoming, debtCount, doneCount };
+    return { referenceNow, current, upcoming, debtCount, doneCount, startableId };
   }, [lessons, now, activeDate]);
 
   const runAction = async (
@@ -274,6 +292,11 @@ export function TodayWidget({
                           {t("today.now")}
                         </span>
                       )}
+                      {lesson.startedAt && lesson.status === "scheduled" && (
+                        <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300">
+                          {t("today.inProgress")}
+                        </span>
+                      )}
                       <LessonStatusBadges lesson={lesson} />
                     </div>
                     <div className="mt-1 text-sm text-muted-foreground">
@@ -314,25 +337,22 @@ export function TodayWidget({
                   </div>
 
                   <div className="grid w-full grid-cols-2 gap-1.5 sm:w-auto sm:min-w-[18rem]">
+                    {lesson.id === startableId && (
+                      <Button
+                        size="sm"
+                        className="gap-1.5 text-xs"
+                        onClick={() => openLessonCockpit(lesson)}
+                      >
+                        <Play className="h-4 w-4" />
+                        {t("homework.startLesson")}
+                      </Button>
+                    )}
                     {canComplete && (
                       <Button
                         size="sm"
                         variant="secondary"
                         className="gap-1.5 text-xs"
-                        onClick={() =>
-                          void runAction(
-                            () => setLessonStatus(lesson, "completed"),
-                            t("today.markedCompleted"),
-                            unpaid
-                              ? {
-                                  label: t("payment.paid"),
-                                  onClick: () => {
-                                    void runAction(() => setLessonPaid(lesson, true), t("today.markedPaid"));
-                                  },
-                                }
-                              : undefined,
-                          )
-                        }
+                        onClick={() => completeLesson(lesson)}
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         {t("today.markDone")}
