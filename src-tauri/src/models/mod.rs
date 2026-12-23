@@ -243,6 +243,35 @@ pub struct StudentFinance {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/types/bindings/")]
+pub struct LessonReview {
+    pub id: String,
+    pub lesson_id: String,
+    pub lesson_date: String,
+    pub student_id: String,
+    pub mood: Option<String>,
+    pub phrase: Option<String>,
+    pub text: Option<String>,
+    pub visible_to_student: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/types/bindings/")]
+pub struct ReviewInput {
+    pub lesson_id: String,
+    pub lesson_date: String,
+    pub student_id: String,
+    pub mood: Option<String>,
+    pub phrase: Option<String>,
+    pub text: Option<String>,
+    pub visible_to_student: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/types/bindings/")]
 pub struct StudentSettingsLog {
     pub id: String,
     pub student_id: String,

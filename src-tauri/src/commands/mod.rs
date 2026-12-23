@@ -2,6 +2,7 @@ pub mod finance;
 pub mod homework;
 pub mod lessons;
 pub mod reminders;
+pub mod reviews;
 pub mod settings;
 pub mod shortcut;
 pub mod students;

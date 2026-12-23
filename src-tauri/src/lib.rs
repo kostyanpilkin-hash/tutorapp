@@ -98,6 +98,11 @@ pub fn run() {
             homework_list,
             homework_check,
             homework_due_suggestion_cmd,
+            commands::reviews::review_upsert,
+            commands::reviews::review_delete,
+            commands::reviews::review_set_visibility,
+            commands::reviews::review_list,
+            commands::reviews::review_for_lesson,
             apply_prepaid_lessons,
             get_student_photo_data_url,
         ])
