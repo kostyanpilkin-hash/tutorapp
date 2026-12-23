@@ -179,6 +179,40 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
         }
     }
 
+    // ---------- evening digest (tg_evening_time "HH:MM", "" = off) ----------
+    // Closure of the day: what happened, what is unpaid — and the chase
+    // of ended-but-unmarked lessons with action buttons attached. A day
+    // without lessons stays silent: no noise for its own sake.
+    let evening_cfg = store.setting("tg_evening_time").unwrap_or_else(|| "21:00".into());
+    let evening_start = evening_cfg
+        .split_once(':')
+        .and_then(|(h, m)| h.parse::<i64>().ok().zip(m.parse::<i64>().ok()))
+        .map(|(h, m)| h * 60 + m);
+    if let Some(start) = evening_start {
+        let elapsed = ((local.hour() as i64 * 60 + local.minute() as i64) - start).rem_euclid(1440);
+        if elapsed < 30 && !quiet_now(&store, tz, now) {
+            let key = format!("edigest:{}:{}", local.date_naive().format("%Y%m%d"), evening_cfg);
+            if store.sent_mark(&key)? {
+                let today = local.date_naive();
+                let occs = store.occurrences(tz, today, today)?;
+                if !occs.is_empty() {
+                    let msg = messages::evening_summary(&t, &occs, &fields, now);
+                    let markup = if messages::unmarked_count(&occs, now) > 0 {
+                        messages::day_actions_markup(
+                            &occs,
+                            tz,
+                            |occ_id| store.create_ref(occ_id),
+                            |o| store.single_student(o),
+                        )
+                    } else {
+                        None
+                    };
+                    let _ = bot.send(chat, &msg, markup, true).await;
+                }
+            }
+        }
+    }
+
     // ---------- payment reminders (payrem_time "HH:MM" for scheduled rules) ----------
     // Quiet hours hold everything in this section: after-lesson triggers
     // re-arm on the next tick inside their recency guard, scheduled rules

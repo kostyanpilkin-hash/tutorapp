@@ -147,6 +147,7 @@ pub fn tg_preferences(state: tauri::State<AppState>) -> Result<serde_json::Value
             "offsets": handlers::offsets(conn),
             "fields": handlers::field_flags(conn),
             "digest_time": setting(conn, "tg_digest_time").unwrap_or_else(|| "09:00".into()),
+            "evening_time": setting(conn, "tg_evening_time").unwrap_or_else(|| "21:00".into()),
             "quiet_from": setting(conn, "tg_quiet_from").unwrap_or_else(|| "23".into()),
             "quiet_to": setting(conn, "tg_quiet_to").unwrap_or_else(|| "7".into()),
         }))
@@ -175,6 +176,7 @@ pub async fn start_bot() {
             ("morning", t.morning_digest()),
             ("evening", t.evening_digest()),
             ("debts", t.debts()),
+            ("stats", t.stats()),
             ("settings", t.settings()),
         ])
         .await;

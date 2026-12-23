@@ -21,6 +21,7 @@ const PUBLIC_SETTINGS: &[&str] = &[
     "tg_fields",
     "tg_offsets",
     "tg_digest_time",
+    "tg_evening_time",
     "tg_quiet_from",
     "tg_quiet_to",
     "hw_wrapup_enabled",

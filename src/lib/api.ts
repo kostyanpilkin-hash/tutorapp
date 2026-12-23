@@ -182,7 +182,7 @@ export const api = {
   tgDisconnect: () => call(() => invoke<void>("tg_disconnect")),
   tgPreferences: () =>
     call(() =>
-      invoke<{ offsets: number[]; fields: string[]; digest_time: string; quiet_from: string; quiet_to: string }>(
+      invoke<{ offsets: number[]; fields: string[]; digest_time: string; evening_time: string; quiet_from: string; quiet_to: string }>(
         "tg_preferences",
       ),
     ),
