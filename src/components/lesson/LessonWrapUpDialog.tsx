@@ -2,7 +2,7 @@ import { useState } from "react";
 import { create } from "zustand";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpenCheck, Plus, Wallet } from "lucide-react";
+import { BookOpenCheck, MessageSquareText, Plus, Wallet } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { keys } from "@/lib/queryKeys";
 import { wrapUpHwState } from "@/lib/homework-utils";
 import { HomeworkFormDialog } from "@/components/homework/HomeworkFormDialog";
+import { ReviewStudentList } from "@/components/reviews/ReviewSection";
 import { cn } from "@/lib/utils";
 
 export interface WrapUpRequest {
@@ -23,6 +24,12 @@ export interface WrapUpRequest {
   studentId?: string;
   /** occ-id for homework assignment and «already assigned» detection */
   lessonKey?: string;
+  /** review section: lesson identity + participants (groups included) */
+  reviewsCtx?: {
+    lessonRowId: string;
+    lessonDate: string;
+    students: Array<{ studentId: string; name: string }>;
+  };
   /** commit: paid is null when the payment section was not shown */
   onConfirm: (paid: boolean | null) => void | Promise<void>;
   onCancel?: () => void;
@@ -92,7 +99,7 @@ export function LessonWrapUpDialog() {
   return (
     <>
       <Dialog open={req != null} onOpenChange={(v) => !v && cancel()}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t("homework.wrapUpTitle")}</DialogTitle>
           </DialogHeader>
@@ -136,6 +143,20 @@ export function LessonWrapUpDialog() {
                   <Plus className="mr-1 h-4 w-4" />
                   {hwState === "ask" ? t("homework.wrapUpAssign") : t("homework.wrapUpAddMore")}
                 </Button>
+              </div>
+            )}
+
+            {req.reviewsCtx && (
+              <div>
+                <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+                  <MessageSquareText className="h-4 w-4 text-muted-foreground" />
+                  {t("reviews.sectionLesson")}
+                </p>
+                <ReviewStudentList
+                  lessonRowId={req.reviewsCtx.lessonRowId}
+                  lessonDate={req.reviewsCtx.lessonDate}
+                  students={req.reviewsCtx.students}
+                />
               </div>
             )}
 
