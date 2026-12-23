@@ -358,6 +358,7 @@ pub struct DebtEntry {
     pub cost: f64,
     pub currency: String,
     pub debt_archived: bool,
+    pub duration_minutes: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

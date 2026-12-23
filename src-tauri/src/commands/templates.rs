@@ -33,21 +33,9 @@ fn row_to_template(row: &Row) -> Result<PaymentTemplate, rusqlite::Error> {
     })
 }
 
-/// Pure substitution — no escaping, see the module contract.
-pub(crate) fn render_template(template: &str, name: &str, amount: &str, count: i64) -> String {
-    template
-        .replace("{имя}", name)
-        .replace("{сумма}", amount)
-        .replace("{занятия}", &count.to_string())
-}
-
-fn esc_html(s: &str) -> String {
-    tutor_bot::api::esc(s)
-}
-
 /// HTML-safe rendering for the bot: values escaped, body trusted.
 pub(crate) fn render_template_html(template: &str, name: &str, amount: &str, count: i64) -> String {
-    render_template(template, &esc_html(name), &esc_html(amount), count)
+    tutor_bot::payremind::render_template_html(template, name, amount, count)
 }
 
 fn validate_template(name: &str, text: &str) -> Result<(String, String), String> {
@@ -268,7 +256,7 @@ mod tests {
 
     #[test]
     fn render_substitutes_plain_and_escapes_html_values() {
-        let got = render_template("Привет, {имя}! Долг {сумма}, занятий: {занятия}.", "Иван", "90 BYN", 3);
+        let got = tutor_bot::payremind::render_template("Привет, {имя}! Долг {сумма}, занятий: {занятия}.", "Иван", "90 BYN", 3);
         assert_eq!(got, "Привет, Иван! Долг 90 BYN, занятий: 3.");
         // HTML: user-controlled names cannot break the bot message markup
         let got = render_template_html("{имя}", "<b>хитрый</b> & co", "1 BYN", 1);

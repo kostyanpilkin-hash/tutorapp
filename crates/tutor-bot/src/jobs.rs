@@ -33,6 +33,25 @@ use crate::texts;
 use chrono::{Duration, NaiveDate, Timelike, Utc};
 use tutor_core::Occ;
 
+/// A student's payment-reminder rule as stored on the student row.
+/// Only the automatable modes reach the store — «off»/«manual» never do.
+pub struct PayRule {
+    pub student_id: String,
+    pub mode: String,
+    pub after_hours: i64,
+    pub weekday: Option<i64>,
+    pub month_day: Option<i64>,
+}
+
+/// One unpaid billable lesson row feeding the payment reminders:
+/// `end_utc` is start + duration — the after-lesson trigger counts from it.
+pub struct PayDebtEntry {
+    pub lesson_row: String,
+    pub end_utc: chrono::DateTime<Utc>,
+    pub cost: f64,
+    pub currency: String,
+}
+
 /// Everything the scheduled jobs need from their host. The desktop app
 /// implements this over its local SQLite; the sync host implements it over
 /// the tutor's server database. All methods are synchronous — callers hold
@@ -53,6 +72,13 @@ pub trait JobsStore {
     /// Active homework of students having lessons on that local day —
     /// feeds the morning-digest line.
     fn homework_due_count(&self, date: NaiveDate) -> i64;
+    /// Students with automatable payment-reminder rules (archived excluded).
+    fn pay_rules(&self) -> Vec<PayRule>;
+    /// Open billable debt rows of one student, archived rows excluded.
+    fn pay_debt(&self, student_id: &str) -> Vec<PayDebtEntry>;
+    /// Body of the default payment template — None means no automation.
+    fn pay_template(&self) -> Option<String>;
+    fn student_name(&self, student_id: &str) -> Option<String>;
 }
 
 /// Quiet hours: `from`/`to` are hours, equal bounds mean off. Handles both
@@ -149,6 +175,65 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                     msg.push_str(&line);
                 }
                 let _ = bot.send(chat, &msg, Some(messages::reply_keyboard(&t)), true).await;
+            }
+        }
+    }
+
+    // ---------- payment reminders (payrem_time "HH:MM" for scheduled rules) ----------
+    // Quiet hours hold everything in this section: after-lesson triggers
+    // re-arm on the next tick inside their recency guard, scheduled rules
+    // behave exactly like the morning digest.
+    if !quiet_now(&store, tz, now) {
+        if let Some(template) = store.pay_template() {
+            let time_cfg = store.setting("payrem_time").unwrap_or_else(|| "18:00".into());
+            for rule in store.pay_rules() {
+                let debt = store.pay_debt(&rule.student_id);
+                if debt.is_empty() {
+                    continue; // alive debt only — nobody is reminded about not owing
+                }
+                let total = crate::payremind::render_amounts(&debt);
+                let count = debt.len() as i64;
+                let name = store.student_name(&rule.student_id).unwrap_or_default();
+
+                match rule.mode.as_str() {
+                    "after_lesson" => {
+                        let due: Vec<&PayDebtEntry> = debt
+                            .iter()
+                            .filter(|e| crate::payremind::after_lesson_due(e.end_utc, rule.after_hours, now))
+                            .collect();
+                        if !due.is_empty() {
+                            // One message covers every due lesson of this student —
+                            // the text speaks of the total debt either way, so all
+                            // their keys are marked by the single send.
+                            let mut marked = false;
+                            for e in &due {
+                                let key = format!("payrem:al:{}:{}", e.lesson_row, rule.student_id);
+                                if store.sent_mark(&key)? {
+                                    marked = true;
+                                }
+                            }
+                            if marked {
+                                let text = crate::payremind::render_template_html(&template, &name, &total, count);
+                                let _ = bot.send(chat, &text, None, true).await;
+                            }
+                        }
+                    }
+                    "weekly" | "monthly" => {
+                        let fires = if rule.mode == "weekly" {
+                            rule.weekday.map(|w| crate::payremind::weekly_fires(w, local.date_naive())).unwrap_or(false)
+                        } else {
+                            rule.month_day.map(|d| crate::payremind::monthly_fires(d, local.date_naive())).unwrap_or(false)
+                        };
+                        if fires && crate::payremind::window_open(local.hour() as i64, local.minute() as i64, &time_cfg) {
+                            let key = format!("payrem:{}:{}:{}", &rule.mode[..1], rule.student_id, local.date_naive().format("%Y%m%d"));
+                            if store.sent_mark(&key)? {
+                                let text = crate::payremind::render_template_html(&template, &name, &total, count);
+                                let _ = bot.send(chat, &text, None, true).await;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }

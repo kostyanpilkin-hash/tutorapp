@@ -57,6 +57,54 @@ impl JobsStore for SqliteJobs {
     fn homework_due_count(&self, date: NaiveDate) -> i64 {
         crate::commands::homework::homework_active_count_for_day(&self.conn, date)
     }
+
+    fn pay_rules(&self) -> Vec<tutor_bot::jobs::PayRule> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, payment_reminder_mode, reminder_after_hours, reminder_weekday, reminder_month_day
+             FROM students WHERE payment_reminder_mode IN ('after_lesson','weekly','monthly') AND archived = 0",
+        ) {
+            Ok(st) => st,
+            Err(_) => return Vec::new(),
+        };
+        stmt.query_map([], |r| {
+            Ok(tutor_bot::jobs::PayRule {
+                student_id: r.get(0)?,
+                mode: r.get(1)?,
+                after_hours: r.get(2)?,
+                weekday: r.get(3)?,
+                month_day: r.get(4)?,
+            })
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+    }
+
+    fn pay_debt(&self, student_id: &str) -> Vec<tutor_bot::jobs::PayDebtEntry> {
+        let entries = crate::commands::payremind::student_open_debt(&self.conn, student_id).unwrap_or_default();
+        entries
+            .into_iter()
+            .filter(|e| !e.debt_archived)
+            .filter_map(|e| {
+                let start = e.start_at.parse::<chrono::DateTime<chrono::Utc>>().ok()?;
+                Some(tutor_bot::jobs::PayDebtEntry {
+                    lesson_row: e.lesson_id.clone(),
+                    end_utc: start + chrono::Duration::minutes(e.duration_minutes),
+                    cost: e.cost,
+                    currency: e.currency.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn pay_template(&self) -> Option<String> {
+        crate::commands::templates::default_template(&self.conn).ok().map(|t| t.text)
+    }
+
+    fn student_name(&self, student_id: &str) -> Option<String> {
+        self.conn
+            .query_row("SELECT name FROM students WHERE id = ?1", rusqlite::params![student_id], |r| r.get(0))
+            .ok()
+    }
 }
 
 async fn tick_once(bot: &Bot) -> Result<(), String> {
