@@ -394,3 +394,21 @@ fn golden_stats_message() {
     let empty = MonthStats { done: 0, students: 0, earned: vec![], expected: vec![], debt: vec![] };
     assert!(stats_message(&t, "октябрь", &empty).contains("разворачивается"));
 }
+
+#[test]
+fn golden_evening_unmarked_chase() {
+    use tutor_bot::messages::{evening_summary, unmarked_count};
+    let t = t_ru();
+    // 10:00–11:30 and 12:30–13:30 local (+3 tz): both still «scheduled».
+    let occs = oct30_lessons();
+    // 15:00 local (12:00 UTC): both lessons have ended unmarked.
+    let now = "2024-10-30T12:00:00Z".parse().unwrap();
+    assert_eq!(unmarked_count(&occs, now), 2);
+    let got = evening_summary(&t, &occs, &fields(), now);
+    assert!(got.contains("Без отметки: 2"), "{got}");
+
+    // 11:00 local (08:00 UTC): the first lesson is still going — nothing ended yet.
+    let early = "2024-10-30T08:00:00Z".parse().unwrap();
+    assert_eq!(unmarked_count(&occs, early), 0);
+    assert!(!evening_summary(&t, &occs, &fields(), early).contains("Без отметки"));
+}
