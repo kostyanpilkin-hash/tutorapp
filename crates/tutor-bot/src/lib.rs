@@ -4,6 +4,7 @@
 
 pub mod homework_wizard;
 pub mod payremind;
+pub mod rich;
 pub mod review_wizard;
 pub mod api;
 pub mod jobs;
