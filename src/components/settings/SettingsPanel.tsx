@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-import {
-  Bell,
+import { BellRing, Bell,
   Blocks,
   BookOpen,
   BookOpenCheck,
@@ -18,8 +17,7 @@ import {
   MessageSquare,
   Palette,
   Power,
-  SlidersHorizontal,
-} from "lucide-react";
+  SlidersHorizontal, } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import QRCode from "qrcode";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -182,10 +180,12 @@ export function SettingsPanel() {
     defaultReminders.length > 2 ? String(defaultReminders[2]) : "",
   );
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [payremTime, setPayremTime] = useState("18:00");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void api.getSettings().then((settings) => {
       setHwWrapup(settings.hw_wrapup_enabled !== "0");
+      if (settings.payrem_time) setPayremTime(settings.payrem_time);
     }).catch(() => {});
   }, []);
 
@@ -551,6 +551,19 @@ export function SettingsPanel() {
             ))}
           </SelectContent>
         </Select>
+      </SettingRow>
+      <SettingRow icon={BellRing} label={t("payremind.timeLabel")} hint={t("payremind.timeHint")}>
+        <Input
+          type="time"
+          className="w-28"
+          value={payremTime}
+          onChange={(e) => {
+            setPayremTime(e.target.value);
+            if (/^\d{2}:\d{2}$/.test(e.target.value)) {
+              void api.setSetting("payrem_time", e.target.value).then(() => queryClient.invalidateQueries({ queryKey: keys.settings() }));
+            }
+          }}
+        />
       </SettingRow>
       <Button variant="outline" onClick={() => void saveReminders()}>{t("settings.saveReminders")}</Button>
     </>

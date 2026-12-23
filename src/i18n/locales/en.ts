@@ -652,6 +652,8 @@ const en = {
     remindSent: "Reminder sent to your bot",
     nothingToRemind: "Nothing to remind about — no debt",
     pickTemplate: "Pick a template",
+    timeLabel: "Scheduled reminder time",
+    timeHint: "Weekly and monthly reminders go out at this time of day",
     weekdaysFull: { 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday", 7: "Sunday" },
   },
   templates: {
