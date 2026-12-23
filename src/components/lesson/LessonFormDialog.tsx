@@ -41,11 +41,12 @@ import { useRescheduleStore } from "./RescheduleDialog";
 import { StudentPickerDialog } from "@/components/students/StudentPickerDialog";
 import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
+import { ReviewSection } from "@/components/reviews/ReviewSection";
 import { useCockpitStore } from "@/components/lesson/LessonCockpit";
 import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import type { PaymentStatus } from "@/types/lesson";
-import { Bell, BookOpenCheck, CalendarClock, Flag, Link2, Play, Repeat, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, BookOpenCheck, CalendarClock, Flag, Link2, MessageSquareText, Play, Repeat, Users, Wallet, type LucideIcon } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { cn } from "@/lib/utils";
 
@@ -1011,6 +1012,11 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
             {lesson?.id && lesson.students.length > 1 && (
               <FormSection icon={BookOpenCheck} title={t("homework.title")}>
                 <p className="text-sm text-muted-foreground">{t("homework.groupsInDev")}</p>
+              </FormSection>
+            )}
+            {lesson?.id && (
+              <FormSection icon={MessageSquareText} title={t("reviews.sectionLesson")}>
+                <ReviewSection lesson={lesson} />
               </FormSection>
             )}
             </TabsContent>
