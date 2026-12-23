@@ -3,6 +3,7 @@
 //! data arrives as parameters, persistence is injected by the host.
 
 pub mod homework_wizard;
+pub mod payremind;
 pub mod review_wizard;
 pub mod api;
 pub mod jobs;

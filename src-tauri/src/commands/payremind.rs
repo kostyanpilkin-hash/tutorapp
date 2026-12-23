@@ -86,6 +86,7 @@ mod tests {
             cost,
             currency: currency.into(),
             debt_archived: archived,
+            duration_minutes: 60,
         }
     }
 

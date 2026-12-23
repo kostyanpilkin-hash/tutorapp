@@ -721,7 +721,8 @@ pub(crate) fn debt_lessons(conn: &Connection) -> Result<Vec<DebtEntry>, String> 
                 "SELECT l.id, s.id, s.name, l.subject, l.start_at, l.status,
                         COALESCE(ls.cost, l.cost) AS cost,
                         COALESCE(NULLIF(ls.currency, ''), NULLIF(l.currency, ''), 'USD') AS currency,
-                        COALESCE(ls.debt_archived, 0) != 0 AS debt_archived
+                        COALESCE(ls.debt_archived, 0) != 0 AS debt_archived,
+                        l.duration_minutes
                  FROM lessons l
                  INNER JOIN lesson_students ls ON ls.lesson_id = l.id
                  INNER JOIN students s ON s.id = ls.student_id
@@ -744,6 +745,7 @@ pub(crate) fn debt_lessons(conn: &Connection) -> Result<Vec<DebtEntry>, String> 
                     cost: row.get(6)?,
                     currency: row.get(7)?,
                     debt_archived: row.get(8)?,
+                    duration_minutes: row.get(9)?,
                 })
             })
             .map_err(|e| e.to_string())?;

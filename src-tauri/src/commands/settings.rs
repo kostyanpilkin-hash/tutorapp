@@ -24,6 +24,7 @@ const PUBLIC_SETTINGS: &[&str] = &[
     "tg_quiet_from",
     "tg_quiet_to",
     "hw_wrapup_enabled",
+    "payrem_time",
 ];
 
 pub(crate) fn public_settings(conn: &rusqlite::Connection) -> Result<HashMap<String, String>, String> {
