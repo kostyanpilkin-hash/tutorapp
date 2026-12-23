@@ -10,7 +10,7 @@ use super::{
 use crate::occurrences::{self, Occ};
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::{params, Connection};
-use serde_json::{json, Value};
+use serde_json::Value;
 use tutor_bot::homework_wizard::{wizard_text_input, TextStep, WizardSession};
 use tutor_bot::review_wizard::{review_text_input, ReviewSession, ReviewTextStep};
 use tutor_bot::messages::{self, DebtItem, LessonSnapshot};
@@ -446,20 +446,41 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
             bot.send(chat_id, t.settings(), None, true).await?;
         }
         "x" => {
-            // Cancel confirmation: swap the buttons, keep the card visible.
+            // Cancel confirmation: a self-contained static card (rich-safe —
+            // full re-render, no markup-only swap).
             bot.answer_callback(&cb.id, Some(t.confirm_cancel())).await?;
             let r = d.r.unwrap_or_default();
-            let k = d.k.as_deref().unwrap_or("");
-            let markup = json!({ "inline_keyboard": [[
-                { "text": t.yes(), "callback_data": format!(r#"{{"a":"X","r":{r},"k":"{k}"}}"#) },
-                { "text": t.back(), "callback_data": format!(r#"{{"a":"b","r":{r},"k":"{k}"}}"#) },
-            ]]});
-            bot.edit_markup(chat_id, msg_id, Some(markup)).await?;
+            let day_list = d.k.as_deref() == Some("d");
+            if let Some(occ_id) = resolve_ref(&conn, r) {
+                if let Some(occ) = find_occ(&conn, &occ_id) {
+                    let tz = occurrences::timezone(&conn);
+                    let (text, markup) = messages::cancel_confirm(&t, &occ, tz, r, day_list);
+                    bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
+                }
+            }
         }
         "b" => {
+            // Back from the confirmation: re-render the original card whole —
+            // day list exactly, single reminder with the honest minutes left.
             bot.answer_callback(&cb.id, None).await?;
+            let tz = occurrences::timezone(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
-                bot.edit_markup(chat_id, msg_id, restore_actions_markup(&t, &conn, &occ_id, d.k.as_deref())).await?;
+                if d.k.as_deref() == Some("d") {
+                    if let Some(date) = occ_local_date(&conn, &occ_id, tz) {
+                        if let Ok(occs) = day_occurrences(&conn, date) {
+                            let fields = field_flags(&conn);
+                            let text = messages::day_message(&t, date, &occs, tz, &fields, "");
+                            bot.edit_text(chat_id, msg_id, &text, day_actions(&conn, &occs, tz)).await?;
+                        }
+                    }
+                } else if let Some(occ) = find_occ(&conn, &occ_id) {
+                    let fields = field_flags(&conn);
+                    let left = (occ.start_utc - Utc::now()).num_minutes().max(0);
+                    let text = messages::reminder_text(&t, &occ, tz, &fields, left);
+                    let single = single_student_of_occ(&conn, &occ_id).is_some();
+                    let markup = messages::actions_markup(&t, d.r.unwrap_or_default(), single);
+                    bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
+                }
             }
         }
         "h" => {
@@ -638,19 +659,6 @@ fn occ_local_date(conn: &Connection, occ_id: &str, tz: chrono_tz::Tz) -> Option<
         .query_row("SELECT start_at FROM lessons WHERE id = ?1", params![occ_id], |r| r.get(0))
         .ok()?;
     start.parse::<chrono::DateTime<Utc>>().ok().map(|dt| dt.with_timezone(&tz).date_naive())
-}
-
-/// Rebuilds the buttons of the message a callback belongs to: the full
-/// day-list rows for `k == "d"`, the 4-button reminder set otherwise.
-fn restore_actions_markup(t: &super::texts::T, conn: &Connection, occ_id: &str, k: Option<&str>) -> Option<Value> {
-    if k == Some("d") {
-        let tz = occurrences::timezone(conn);
-        let date = occ_local_date(conn, occ_id, tz)?;
-        let occs = day_occurrences(conn, date).ok()?;
-        day_actions(conn, &occs, tz)
-    } else {
-        Some(messages::actions_markup(t, create_ref(conn, occ_id), single_student_of_occ(conn, occ_id).is_some()))
-    }
 }
 
 /// Final state a reminder message collapses to after an inline action:

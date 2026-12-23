@@ -94,10 +94,10 @@ pub fn settings_markup(t: &T, offsets: &[i64], fields: &[String]) -> Value {
 pub fn actions_markup(t: &T, ref_id: i64, homework: bool) -> Value {
     let cb = |a: &str| format!(r#"{{"a":"{a}","r":{ref_id}}}"#);
     let mut rows = vec![
-        json!([{ "text": t.done(), "callback_data": cb("c") },
-               { "text": t.no_show(), "callback_data": cb("n") }]),
-        json!([{ "text": t.paid(), "callback_data": cb("p") },
-               { "text": t.cancel(), "callback_data": cb("x") }]),
+        json!([{ "text": t.done(), "callback_data": cb("c"), "style": "success" },
+               { "text": t.no_show(), "callback_data": cb("n"), "style": "danger" }]),
+        json!([{ "text": t.paid(), "callback_data": cb("p"), "style": "success" },
+               { "text": t.cancel(), "callback_data": cb("x"), "style": "danger" }]),
     ];
     if homework {
         rows.push(json!([{ "text": t.hw_assign(), "callback_data": cb("h") }]));
@@ -189,10 +189,10 @@ pub fn day_actions_markup(
         let cb = |a: &str| format!(r#"{{"a":"{a}","r":{r},"k":"d"}}"#);
         let hhmm = o.start_utc.with_timezone(&tz).format("%H:%M");
         let mut row = vec![
-            json!({ "text": format!("{hhmm} ✅"), "callback_data": cb("c") }),
-            json!({ "text": "❌", "callback_data": cb("n") }),
-            json!({ "text": "💰", "callback_data": cb("p") }),
-            json!({ "text": "🚫", "callback_data": cb("x") }),
+            json!({ "text": format!("{hhmm} ✅"), "callback_data": cb("c"), "style": "success" }),
+            json!({ "text": "❌", "callback_data": cb("n"), "style": "danger" }),
+            json!({ "text": "💰", "callback_data": cb("p"), "style": "success" }),
+            json!({ "text": "🚫", "callback_data": cb("x"), "style": "danger" }),
         ];
         if is_single_student(o) {
             row.push(json!({ "text": "📋", "callback_data": cb("h") }));
@@ -519,6 +519,28 @@ pub fn result_text(t: &T, name: &str, action: &str, lesson: Option<&LessonSnapsh
         }
     }
     card
+}
+
+/// Самодостаточная карточка подтверждения отмены: статичный текст
+/// (без «через N минут» — карточка может перерисовываться когда угодно)
+/// и цветные кнопки «Да, отменить» / «Назад».
+pub fn cancel_confirm(t: &T, o: &Occ, tz: chrono_tz::Tz, ref_id: i64, day_list: bool) -> (String, Value) {
+    let s = o.start_utc.with_timezone(&tz);
+    let e = s + Duration::minutes(o.duration_minutes);
+    let text = format!(
+        "<b>{}</b>
+<code>{}–{}</code> · <b>{}</b>",
+        t.confirm_cancel(),
+        s.format("%H:%M"),
+        e.format("%H:%M"),
+        esc(&o.name),
+    );
+    let k = if day_list { r#","k":"d""# } else { "" };
+    let markup = json!({ "inline_keyboard": [[
+        { "text": t.yes(), "callback_data": format!(r#"{{"a":"X","r":{ref_id}{k}}}"#), "style": "danger" },
+        { "text": t.back(), "callback_data": format!(r#"{{"a":"b","r":{ref_id}{k}}}"#), "style": "primary" },
+    ]]});
+    (text, markup)
 }
 
 pub fn reminder_text(t: &T, o: &Occ, tz: chrono_tz::Tz, fields: &[String], minutes_before: i64) -> String {

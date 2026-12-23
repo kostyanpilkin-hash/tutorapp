@@ -193,12 +193,12 @@ fn golden_actions_markup() {
     let expected = json!({
         "inline_keyboard": [
             [
-                { "text": "✅ Проведено", "callback_data": "{\"a\":\"c\",\"r\":1}" },
-                { "text": "❌ Не состоялось", "callback_data": "{\"a\":\"n\",\"r\":1}" },
+                { "text": "✅ Проведено", "callback_data": "{\"a\":\"c\",\"r\":1}", "style": "success" },
+                { "text": "❌ Не состоялось", "callback_data": "{\"a\":\"n\",\"r\":1}", "style": "danger" },
             ],
             [
-                { "text": "💰 Оплачено", "callback_data": "{\"a\":\"p\",\"r\":1}" },
-                { "text": "🚫 Отменить", "callback_data": "{\"a\":\"x\",\"r\":1}" },
+                { "text": "💰 Оплачено", "callback_data": "{\"a\":\"p\",\"r\":1}", "style": "success" },
+                { "text": "🚫 Отменить", "callback_data": "{\"a\":\"x\",\"r\":1}", "style": "danger" },
             ],
             [
                 { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":1}" },

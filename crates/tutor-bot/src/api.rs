@@ -84,6 +84,29 @@ impl Bot {
 
     /// Sends HTML-formatted text. `reply_markup` may be a reply keyboard or inline keyboard.
     pub async fn send(&self, chat_id: i64, text: &str, reply_markup: Option<Value>, silent: bool) -> Result<Message, String> {
+        // Rich-попытка: кнопки внутри пузыря, цветные. Откат на классику
+        // при любой ошибке (старый сервер запоминается флагом).
+        if let Some(m) = reply_markup.as_ref() {
+            if crate::rich::convertible(m) && !crate::rich::unsupported() {
+                let body = json!({
+                    "chat_id": chat_id,
+                    "rich_message": crate::rich::rich_body(text, m),
+                    "disable_notification": silent,
+                });
+                match self.call::<Value>("sendRichMessage", body).await {
+                    Ok(msg) => {
+                        if let Ok(m) = serde_json::from_value::<Message>(msg) {
+                            return Ok(m);
+                        }
+                    }
+                    Err(e) => {
+                        if e.contains("Not Found") {
+                            crate::rich::mark_unsupported();
+                        }
+                    }
+                }
+            }
+        }
         let mut body = json!({
             "chat_id": chat_id,
             "text": text,
@@ -105,6 +128,26 @@ impl Bot {
             "parse_mode": "HTML",
             "disable_web_page_preview": true,
         });
+        if let Some(m) = reply_markup.as_ref() {
+            if crate::rich::convertible(m) && !crate::rich::unsupported() {
+                let rich = json!({
+                    "chat_id": chat_id,
+                    "message_id": message_id,
+                    "rich_message": crate::rich::rich_body(text, m),
+                });
+                match self.call::<Value>("editMessageText", rich).await {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        if e.contains("message is not modified") {
+                            return Ok(Value::Null);
+                        }
+                        if e.contains("Not Found") {
+                            crate::rich::mark_unsupported();
+                        }
+                    }
+                }
+            }
+        }
         if let Some(m) = reply_markup {
             body["reply_markup"] = m;
         }
