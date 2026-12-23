@@ -124,6 +124,10 @@ pub struct OverlapInfo {
     pub duration_minutes: i64,
 }
 
+fn default_reminder_mode() -> String {
+    "manual".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/types/bindings/")]
@@ -151,6 +155,17 @@ pub struct Student {
     pub photo_path: Option<String>,
     #[ts(type = "number")]
     pub paid_lessons: i64,
+    #[serde(default = "default_reminder_mode")]
+    pub payment_reminder_mode: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub reminder_after_hours: i64,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub reminder_weekday: Option<i64>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub reminder_month_day: Option<i64>,
     pub archived: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -185,6 +200,17 @@ pub struct StudentInput {
     #[serde(default)]
     #[ts(type = "number")]
     pub paid_lessons: i64,
+    #[serde(default = "default_reminder_mode")]
+    pub payment_reminder_mode: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub reminder_after_hours: i64,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub reminder_weekday: Option<i64>,
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub reminder_month_day: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
