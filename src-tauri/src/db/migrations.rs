@@ -120,6 +120,26 @@ pub fn run(conn: &Connection) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
 
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS lesson_reviews (
+            id TEXT PRIMARY KEY,
+            lesson_id TEXT NOT NULL,
+            lesson_date TEXT NOT NULL,
+            student_id TEXT NOT NULL REFERENCES students(id),
+            mood TEXT CHECK (mood IN ('fire','ok','tired','down')),
+            phrase TEXT,
+            text TEXT,
+            visible_to_student INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_lesson_reviews_student ON lesson_reviews(student_id, deleted_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_lesson_reviews_live_triple ON lesson_reviews(lesson_id, lesson_date, student_id) WHERE deleted_at IS NULL;
+        ",
+    )
+    .map_err(|e| e.to_string())?;
+
     let _ = conn.execute(
         "ALTER TABLE lessons ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid'",
         [],
