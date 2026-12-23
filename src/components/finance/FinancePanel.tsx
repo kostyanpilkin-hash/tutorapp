@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { Archive, ArchiveRestore, BellRing, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays, addMonths, addYears, format } from "date-fns";
 import { ru, enUS, be as beLocale } from "date-fns/locale";
 import type { FinancePeriod } from "@/types/lesson";
@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { formatMoney, numberLocaleFromLang, sortCurrencies } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/stores/toastStore";
+import { remindAboutPayment } from "./PaymentRemindDialog";
 import { useContextMenu } from "@/components/ui/context-menu";
 
 const locales = { ru, en: enUS, be: beLocale };
@@ -91,6 +92,17 @@ function DebtsList({
   const debtMenuItems = (debt: DebtEntry) => {
     const isArchived = debt.debtArchived;
     return [
+      // Archived debt is «let it go» — no reminders about it, ever.
+      ...(!isArchived
+        ? [
+            {
+              id: "remind",
+              label: t("payremind.remind"),
+              icon: <BellRing className="h-4 w-4" />,
+              onSelect: () => void remindAboutPayment(debt.studentId, t),
+            },
+          ]
+        : []),
       {
         id: "archive",
         label: isArchived ? t("finance.unarchiveDebt") : t("finance.archiveDebt"),

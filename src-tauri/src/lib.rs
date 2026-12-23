@@ -103,6 +103,7 @@ pub fn run() {
             commands::reviews::review_set_visibility,
             commands::reviews::review_list,
             commands::reviews::review_for_lesson,
+            commands::payremind::send_payment_reminder,
             commands::templates::payment_template_list,
             commands::templates::payment_template_upsert,
             commands::templates::payment_template_delete,

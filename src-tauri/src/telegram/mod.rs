@@ -36,7 +36,7 @@ fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String> 
         .map_err(|e| e.to_string())
 }
 
-fn bot_and_chat(conn: &Connection) -> Option<(api::Bot, i64)> {
+pub(crate) fn bot_and_chat(conn: &Connection) -> Option<(api::Bot, i64)> {
     let token = setting(conn, "tg_token")?;
     let chat: i64 = conn
         .query_row("SELECT chat_id FROM telegram_chats WHERE role = 'owner' LIMIT 1", [], |r| r.get(0))

@@ -246,6 +246,9 @@ export const api = {
   paymentTemplateSetDefault: (id: string) =>
     call(() => invoke<void>("payment_template_set_default", { id })),
 
+  sendPaymentReminder: (studentId: string, templateId?: string) =>
+    call(() => invoke<void>("send_payment_reminder", { studentId, templateId: templateId ?? null })),
+
   reviewPhrasesGet: () =>
     call(() => invoke<string[]>("review_phrases_get")),
 
