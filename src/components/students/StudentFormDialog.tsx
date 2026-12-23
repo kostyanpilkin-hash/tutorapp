@@ -73,7 +73,7 @@ export function StudentFormDialog({ open, student, tutorTimezone, onClose, onSav
     color: null,
     defaultDuration: 60,
     defaultCurrency: useSettingsStore.getState().defaultCurrency,
-    paidLessons: 0,
+    paidLessons: 0, paymentReminderMode: "manual", reminderAfterHours: 24, reminderWeekday: null, reminderMonthDay: null,
   });
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [photoKey, setPhotoKey] = useState(0);
@@ -109,7 +109,7 @@ export function StudentFormDialog({ open, student, tutorTimezone, onClose, onSav
       setPreviousLink(student.defaultLink ?? null);
     } else {
       const defaultCurrency = useSettingsStore.getState().defaultCurrency;
-      setForm({ name: "", notes: "", lessonNote: "", email: null, phone: null, messenger: null, parents: null, parentName: null, parentPhone: null, parentMessenger: null, birthDate: null, timezone: null, defaultCost: null, defaultLink: null, color: null, defaultDuration: 60, defaultCurrency, paidLessons: 0 });
+      setForm({ name: "", notes: "", lessonNote: "", email: null, phone: null, messenger: null, parents: null, parentName: null, parentPhone: null, parentMessenger: null, birthDate: null, timezone: null, defaultCost: null, defaultLink: null, color: null, defaultDuration: 60, defaultCurrency, paidLessons: 0, paymentReminderMode: "manual", reminderAfterHours: 24, reminderWeekday: null, reminderMonthDay: null });
       setPhotoPath(null);
       setCreatedId(null);
       setPreviousCurrency(defaultCurrency);

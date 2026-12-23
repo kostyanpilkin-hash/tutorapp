@@ -26,6 +26,12 @@ export const keys = {
   homework: {
     student: (id: string) => ["homework", "student", id] as const,
   },
+  reviews: {
+    student: (id: string) => ["reviews", "student", id] as const,
+    lesson: (lessonId: string, date: string) => ["reviews", "lesson", lessonId, date] as const,
+    phrases: () => ["reviews", "phrases"] as const,
+  },
+  paymentTemplates: () => ["paymentTemplates"] as const,
   activity: (category: string) => ["activity", category] as const,
   reminders: {
     fired: () => ["reminders", "fired"] as const,

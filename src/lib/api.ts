@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Lesson, LessonInput, OverlapInfo, FinanceReport } from "@/types/lesson";
 import type { Student, StudentFinance, StudentInput, StudentSettingsLog, DebtEntry, ActivityLogEntry } from "@/types/student";
-import type { FiredReminderEntry, TgStatus, TgConnectResult, Homework, HomeworkInput } from "@/types/generated";
+import type { FiredReminderEntry, TgStatus, TgConnectResult, Homework, HomeworkInput, LessonReview, ReviewInput, PaymentTemplate, PaymentTemplateInput } from "@/types/generated";
 import { useToastStore } from "@/stores/toastStore";
 import { queryClient } from "@/lib/queryClient";
 import { keys } from "@/lib/queryKeys";
@@ -218,6 +218,39 @@ export const api = {
 
   homeworkDueSuggestion: (studentId: string) =>
     call(() => invoke<string>("homework_due_suggestion_cmd", { studentId }), { silent: true }),
+
+  reviewUpsert: (input: ReviewInput) =>
+    call(() => invoke<LessonReview>("review_upsert", { input })),
+
+  reviewDelete: (id: string) =>
+    call(() => invoke<void>("review_delete", { id })),
+
+  reviewSetVisibility: (id: string, visible: boolean) =>
+    call(() => invoke<void>("review_set_visibility", { id, visible })),
+
+  reviewList: (studentId: string) =>
+    call(() => invoke<LessonReview[]>("review_list", { studentId })),
+
+  reviewForLesson: (lessonId: string, lessonDate: string) =>
+    call(() => invoke<LessonReview[]>("review_for_lesson", { lessonId, lessonDate })),
+
+  paymentTemplateList: () =>
+    call(() => invoke<PaymentTemplate[]>("payment_template_list")),
+
+  paymentTemplateUpsert: (input: PaymentTemplateInput) =>
+    call(() => invoke<PaymentTemplate>("payment_template_upsert", { input })),
+
+  paymentTemplateDelete: (id: string) =>
+    call(() => invoke<void>("payment_template_delete", { id })),
+
+  paymentTemplateSetDefault: (id: string) =>
+    call(() => invoke<void>("payment_template_set_default", { id })),
+
+  reviewPhrasesGet: () =>
+    call(() => invoke<string[]>("review_phrases_get")),
+
+  reviewPhrasesSet: (phrases: string[]) =>
+    call(() => invoke<void>("review_phrases_set", { phrases })),
 
   getStudentPhotoDataUrl: (path: string) =>
     call(() => invoke<string>("get_student_photo_data_url", { path }), { silent: true }),

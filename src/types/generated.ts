@@ -21,3 +21,7 @@ export * from "./bindings/SubjectAmount";
 export * from "./bindings/TgConnectResult";
 export * from "./bindings/TgStatus";
 export * from "./bindings/TimelinePoint";
+export * from "./bindings/LessonReview";
+export * from "./bindings/ReviewInput";
+export * from "./bindings/PaymentTemplate";
+export * from "./bindings/PaymentTemplateInput";
