@@ -626,6 +626,8 @@ const ru = {
     visibleToStudent: "Будет виден ученику, когда подключится бот",
     hiddenFromStudent: "Только для вас",
     lessonOn: "занятие {{date}}",
+    showMore: "Показать целиком",
+    showLess: "Свернуть",
     sectionLesson: "Отзывы о занятии",
   },
   payremind: {
