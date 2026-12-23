@@ -152,6 +152,15 @@ impl T {
     pub fn hw_ask_assign(&self) -> &'static str { self.s("Задать домашнее задание?", "Assign homework?", "Задаць хатняе заданне?") }
     pub fn hw_digest_line(&self, n: i64) -> String { match self.0 { L::Ru => format!("📋 домашек к проверке сегодня: {n}"), L::En => format!("📋 homework to check today: {n}"), L::Be => format!("📋 хатніх да праверкі сёння: {n}") } }
     pub fn hw_no(&self) -> &'static str { self.s("Нет", "No", "Не") }
+    pub fn add_what(&self) -> &'static str { self.s("Что добавить?", "What to add?", "Што дадаць?") }
+    pub fn rv_button(&self) -> &'static str { self.s("📝 Отзыв", "📝 Review", "📝 Водгук") }
+    pub fn nothing_btn(&self) -> &'static str { self.s("Ничего", "Nothing", "Нічога") }
+    pub fn rv_pick_student(&self) -> &'static str { self.s("Кому отзыв?", "Review for whom?", "Каму водгук?") }
+    pub fn rv_ask_text(&self) -> &'static str { self.s("Пришлите текст отзыва одним сообщением.", "Send the review text as one message.", "Дашліце тэкст водгуку адным паведамленнем.") }
+    pub fn rv_too_long(&self) -> &'static str { self.s("Слишком длинно — отзыв до 2000 символов. Пришлите короче.", "Too long — reviews are limited to 2000 characters. Send a shorter one.", "Занадта доўга — водгук да 2000 сімвалаў. Дашліце карацей.") }
+    pub fn rv_done(&self) -> &'static str { self.s("Отзыв сохранён ✅", "Review saved ✅", "Водгук захаваны ✅") }
+    pub fn rv_cancelled(&self) -> &'static str { self.s("Отзыв отменён.", "Review cancelled.", "Водгук адменены.") }
+
     pub fn hw_due_next(&self, date: &str) -> String { match self.0 { L::Ru => format!("След. занятие — {date}"), L::En => format!("Next lesson — {date}"), L::Be => format!("Наступны занятак — {date}") } }
     pub fn hw_due_week(&self, date: &str) -> String { match self.0 { L::Ru => format!("+7 дней — {date}"), L::En => format!("+7 days — {date}"), L::Be => format!("+7 дзён — {date}") } }
     pub fn not_linked(&self) -> &'static str { self.s("Неверная команда. Используйте кнопки ниже.", "Unknown command. Use the buttons below.", "Невядомая каманда. Выкарыстоўвайце кнопкі ніжэй.") }

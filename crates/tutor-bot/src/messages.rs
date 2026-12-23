@@ -136,12 +136,41 @@ pub fn hw_confirmation(t: &T, text: &str) -> String {
 {}", t.hw_done(), crate::api::esc(text))
 }
 
-/// Follow-up after marking a lesson completed: «Задать домашку?» yes/no.
-pub fn hw_after_done_markup(t: &T, ref_id: i64) -> Value {
-    json!({ "inline_keyboard": [
-        [{ "text": t.hw_assign(), "callback_data": format!(r#"{{"a":"h","r":{ref_id}}}"#) },
-         { "text": t.hw_no(), "callback_data": r#"{"a":"hn"}"# }],
-    ]})
+/// Follow-up after marking a lesson completed: «Что добавить?» with the
+/// homework button only where homework applies (single-student lessons),
+/// the review button always and «Ничего» to dismiss.
+pub fn after_done_markup(t: &T, ref_id: i64, with_homework: bool) -> Value {
+    let mut row: Vec<Value> = Vec::new();
+    if with_homework {
+        row.push(json!({ "text": t.hw_assign(), "callback_data": format!(r#"{{"a":"h","r":{ref_id}}}"#) }));
+    }
+    row.push(json!({ "text": t.rv_button(), "callback_data": format!(r#"{{"a":"rv","r":{ref_id}}}"#) }));
+    row.push(json!({ "text": t.nothing_btn(), "callback_data": r#"{"a":"hn"}"# }));
+    json!({ "inline_keyboard": [row] })
+}
+
+/// Student picker of the review wizard for group lessons: one compact
+/// button per member (first 8 chars of the uuid keep callback_data short),
+/// plus cancel. Names arrive resolved from the host.
+pub fn review_student_markup(t: &T, ref_id: i64, students: &[(String, String)]) -> Value {
+    let mut rows: Vec<Value> = students
+        .iter()
+        .map(|(prefix, name)| json!([{ "text": name, "callback_data": format!(r#"{{"a":"rs","r":{ref_id},"v":"{prefix}"}}"#) }]))
+        .collect();
+    rows.push(json!([{ "text": t.cancel(), "callback_data": r#"{"a":"rc"}"# }]));
+    json!({ "inline_keyboard": rows })
+}
+
+/// Cancel-only keyboard shown while the review wizard waits for the text.
+pub fn review_text_markup(t: &T) -> Value {
+    json!({ "inline_keyboard": [[{ "text": t.cancel(), "callback_data": r#"{"a":"rc"}"# }]] })
+}
+
+/// Review-finish confirmation: heading plus the text echoed back.
+/// The text is user input and the message is HTML — escape it, always.
+pub fn review_confirmation(t: &T, text: &str) -> String {
+    format!("{}
+{}", t.rv_done(), crate::api::esc(text))
 }
 
 /// Per-lesson action rows for day lists: each scheduled lesson gets
