@@ -28,6 +28,7 @@ import { useContextMenu, type ContextMenuItem } from "@/components/ui/context-me
 import { useRescheduleStore } from "@/components/lesson/RescheduleDialog";
 import { useCockpitStore } from "@/components/lesson/LessonCockpit";
 import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
+import { lessonIdentity } from "@/lib/review-utils";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queryKeys";
@@ -133,11 +134,20 @@ export function useLessonContextMenu({ onOpen }: Options) {
             members.length > 0 && members.every((m) => (m.paidLessons ?? 0) > 0);
           const paymentNeeded = lessonPaymentStatus(lesson) === "unpaid" && billable && !coveredByPrepaid;
           const hwApplicable = wrapupEnabled && lesson.students.length === 1;
-          if (paymentNeeded || hwApplicable) {
+          const reviewsApplicable = wrapupEnabled && lesson.students.length > 0;
+          if (paymentNeeded || hwApplicable || reviewsApplicable) {
+            const identity = reviewsApplicable ? lessonIdentity(lesson) : null;
             useWrapUpStore.getState().open({
               showPayment: paymentNeeded,
               studentId: hwApplicable ? lesson.students[0].studentId : undefined,
               lessonKey: hwApplicable ? lesson.id : undefined,
+              reviewsCtx: identity
+                ? {
+                    lessonRowId: identity.lessonRowId,
+                    lessonDate: identity.lessonDate,
+                    students: lesson.students.map((st) => ({ studentId: st.studentId, name: st.name })),
+                  }
+                : undefined,
               onConfirm: (paid) =>
                 run(async () => {
                   await setLessonStatus(lesson, "completed");

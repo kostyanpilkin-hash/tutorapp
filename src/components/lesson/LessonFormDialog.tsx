@@ -42,6 +42,7 @@ import { StudentPickerDialog } from "@/components/students/StudentPickerDialog";
 import { StudentAvatar } from "@/components/students/StudentAvatar";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { ReviewSection } from "@/components/reviews/ReviewSection";
+import { lessonIdentity } from "@/lib/review-utils";
 import { useCockpitStore } from "@/components/lesson/LessonCockpit";
 import { useWrapUpStore, useWrapupEnabled } from "@/components/lesson/LessonWrapUpDialog";
 import { LinkifiedText } from "@/components/LinkifiedText";
@@ -575,11 +576,20 @@ export function LessonFormDialog({ open, lesson, initialDate, initialStudentIds,
       && selectedStudents.every((s) => (s.paidLessons ?? 0) > 0);
     const paymentNeeded = becomingCompleted && hasBillableCost && paymentStatus === "unpaid" && !coveredByPrepaid;
     const hwApplicable = becomingCompleted && wrapupEnabled && lesson?.id != null && selectedStudents.length === 1;
-    if (paymentNeeded || hwApplicable) {
+    const reviewsApplicable = becomingCompleted && wrapupEnabled && lesson?.id != null && selectedStudents.length > 0;
+    if (paymentNeeded || hwApplicable || reviewsApplicable) {
+      const identity = reviewsApplicable ? lessonIdentity(lesson!) : null;
       useWrapUpStore.getState().open({
         showPayment: paymentNeeded,
         studentId: hwApplicable ? selectedStudents[0].id : undefined,
         lessonKey: hwApplicable ? lesson!.id : undefined,
+        reviewsCtx: identity
+          ? {
+              lessonRowId: identity.lessonRowId,
+              lessonDate: identity.lessonDate,
+              students: selectedStudents.map((st) => ({ studentId: st.id, name: st.name })),
+            }
+          : undefined,
         onConfirm: async (paid) => {
           const ps: PaymentStatus | undefined = paid == null ? undefined : paid ? "paid" : "unpaid";
           if (ps) setPaymentStatus(ps);

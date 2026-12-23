@@ -22,9 +22,25 @@ interface Props {
  * reviews are personal by design.
  */
 export function ReviewSection({ lesson }: Props) {
+  const { lessonRowId, lessonDate } = lessonIdentity(lesson);
+  return (
+    <ReviewStudentList
+      lessonRowId={lessonRowId}
+      lessonDate={lessonDate}
+      students={lesson.students.map((ls) => ({ studentId: ls.studentId, name: ls.name }))}
+    />
+  );
+}
+
+interface ListProps {
+  lessonRowId: string;
+  lessonDate: string;
+  students: Array<{ studentId: string; name: string }>;
+}
+
+export function ReviewStudentList({ lessonRowId, lessonDate, students }: ListProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { lessonRowId, lessonDate } = lessonIdentity(lesson);
   const [editingStudent, setEditingStudent] = useState<string | null>(null);
 
   const reviewsQuery = useQuery({
@@ -42,12 +58,12 @@ export function ReviewSection({ lesson }: Props) {
 
   return (
     <div className="space-y-3">
-      {lesson.students.map((ls) => {
+      {students.map((ls) => {
         const review = reviews.find((r) => r.studentId === ls.studentId) ?? null;
         const editing = editingStudent === ls.studentId;
         return (
           <div key={ls.studentId} className="space-y-1.5">
-            {lesson.students.length > 1 && <p className="text-sm font-medium">{ls.name}</p>}
+            {students.length > 1 && <p className="text-sm font-medium">{ls.name}</p>}
             {editing ? (
               <ReviewEditor
                 lessonRowId={lessonRowId}
