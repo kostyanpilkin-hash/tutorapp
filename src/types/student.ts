@@ -31,5 +31,9 @@ export function studentToInput(s: Student): StudentInput {
     defaultDuration: s.defaultDuration,
     color: s.color,
     paidLessons: s.paidLessons ?? 0,
+    paymentReminderMode: s.paymentReminderMode,
+    reminderAfterHours: s.reminderAfterHours,
+    reminderWeekday: s.reminderWeekday,
+    reminderMonthDay: s.reminderMonthDay,
   };
 }
