@@ -103,6 +103,12 @@ pub fn run() {
             commands::reviews::review_set_visibility,
             commands::reviews::review_list,
             commands::reviews::review_for_lesson,
+            commands::templates::payment_template_list,
+            commands::templates::payment_template_upsert,
+            commands::templates::payment_template_delete,
+            commands::templates::payment_template_set_default,
+            commands::templates::review_phrases_get,
+            commands::templates::review_phrases_set,
             apply_prepaid_lessons,
             get_student_photo_data_url,
         ])
