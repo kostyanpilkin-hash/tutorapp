@@ -6,7 +6,8 @@ use chrono::{Duration, NaiveDate};
 use serde_json::json;
 use tutor_bot::messages::{
     actions_markup, day_actions_markup, day_message, debts_message, hw_confirmation,
-    digest_homework_line, hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text, settings_markup,
+    after_done_markup, digest_homework_line, hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text,
+    review_confirmation, review_student_markup, review_text_markup, settings_markup,
     week_message, DebtItem, LessonSnapshot,
 };
 use tutor_bot::texts::{lang, T};
@@ -298,6 +299,70 @@ fn golden_hw_confirmation_escapes_user_text() {
         got,
         "Домашнее задание задано ✅
 стр. 5 &lt;упр. 1&gt; &amp; &quot;слова&quot;"
+    );
+}
+
+#[test]
+fn golden_after_done_markup() {
+    let t = t_ru();
+    // Single-student lesson: homework + review + nothing.
+    let got = after_done_markup(&t, 42, true);
+    let expected = json!({
+        "inline_keyboard": [
+            [
+                { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":42}" },
+                { "text": "📝 Отзыв", "callback_data": "{\"a\":\"rv\",\"r\":42}" },
+                { "text": "Ничего", "callback_data": "{\"a\":\"hn\"}" },
+            ],
+        ]
+    });
+    assert_eq!(got, expected);
+
+    // Group lesson: homework stays out — it is single-student only.
+    let got = after_done_markup(&t, 42, false);
+    let row = &got["inline_keyboard"][0].as_array().unwrap();
+    assert_eq!(row.len(), 2);
+    assert_eq!(row[0]["text"], "📝 Отзыв");
+}
+
+#[test]
+fn golden_review_student_markup() {
+    let t = t_ru();
+    let students = vec![
+        ("a1b2c3d4".to_string(), "Иван".to_string()),
+        ("e5f6a7b8".to_string(), "Мария".to_string()),
+    ];
+    let got = review_student_markup(&t, 7, &students);
+    let expected = json!({
+        "inline_keyboard": [
+            [{ "text": "Иван", "callback_data": "{\"a\":\"rs\",\"r\":7,\"v\":\"a1b2c3d4\"}" }],
+            [{ "text": "Мария", "callback_data": "{\"a\":\"rs\",\"r\":7,\"v\":\"e5f6a7b8\"}" }],
+            [{ "text": "🚫 Отменить", "callback_data": "{\"a\":\"rc\"}" }],
+        ]
+    });
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn golden_review_text_markup() {
+    let t = t_ru();
+    let got = review_text_markup(&t);
+    let expected = json!({
+        "inline_keyboard": [
+            [{ "text": "🚫 Отменить", "callback_data": "{\"a\":\"rc\"}" }],
+        ]
+    });
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn golden_review_confirmation_escapes_user_text() {
+    let t = t_ru();
+    let got = review_confirmation(&t, "хромает <винительный> & \"падежи\"");
+    assert_eq!(
+        got,
+        "Отзыв сохранён ✅
+хромает &lt;винительный&gt; &amp; &quot;падежи&quot;"
     );
 }
 

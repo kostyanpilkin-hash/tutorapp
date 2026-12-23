@@ -12,6 +12,7 @@ use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use tutor_bot::homework_wizard::{wizard_text_input, TextStep, WizardSession};
+use tutor_bot::review_wizard::{review_text_input, ReviewSession, ReviewTextStep};
 use tutor_bot::messages::{self, DebtItem, LessonSnapshot};
 
 // ---------- settings (thin DB wrappers over the shared parsers) ----------
@@ -149,6 +150,30 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
     if wizard_load(&conn).is_some() && kind != "unknown" {
         wizard_clear(&conn);
     }
+    if rwizard_load(&conn).is_some() && kind != "unknown" {
+        rwizard_clear(&conn);
+    }
+    // Active review wizard eats free-text input until finished or cancelled.
+    if let Some(session) = rwizard_load(&conn) {
+        if body.eq_ignore_ascii_case("/cancel") {
+            rwizard_clear(&conn);
+            bot.send(chat_id, t.rv_cancelled(), None, false).await?;
+            return Ok(());
+        }
+        match review_text_input(body) {
+            ReviewTextStep::NeedText => {
+                bot.send(chat_id, t.rv_ask_text(), Some(messages::review_text_markup(&t)), false).await?;
+            }
+            ReviewTextStep::TooLong => {
+                bot.send(chat_id, t.rv_too_long(), Some(messages::review_text_markup(&t)), false).await?;
+            }
+            ReviewTextStep::Done { text } => {
+                finish_review_wizard(&conn, &session, &text)?;
+                bot.send(chat_id, &messages::review_confirmation(&t, &text), None, false).await?;
+            }
+        }
+        return Ok(());
+    }
     // Active homework wizard eats free-text input until finished or cancelled.
     if let Some(session) = wizard_load(&conn) {
         if body.eq_ignore_ascii_case("/cancel") {
@@ -256,6 +281,33 @@ pub(crate) fn wizard_clear(conn: &Connection) {
     let _ = conn.execute("DELETE FROM settings WHERE key = 'hw_wizard'", []);
 }
 
+pub(crate) fn rwizard_load(conn: &Connection) -> Option<ReviewSession> {
+    setting(conn, "review_wizard").and_then(|v| serde_json::from_str(&v).ok())
+}
+
+fn rwizard_save(conn: &Connection, session: &ReviewSession) -> Result<(), String> {
+    set_setting(conn, "review_wizard", &serde_json::to_string(session).map_err(|e| e.to_string())?)
+}
+
+fn rwizard_clear(conn: &Connection) {
+    let _ = conn.execute("DELETE FROM settings WHERE key = 'review_wizard'", []);
+}
+
+/// All members of an occurrence with display names, ordered by name for a
+/// stable picker. Membership of series instances lives on the parent row.
+fn members_of_occ(conn: &Connection, occ_id: &str) -> Vec<(String, String)> {
+    let row_id = occ_id.split('@').next().unwrap_or(occ_id);
+    let mut stmt = match conn.prepare(
+        "SELECT s.id, s.name FROM lesson_students ls JOIN students s ON s.id = ls.student_id WHERE ls.lesson_id = ?1 ORDER BY s.name",
+    ) {
+        Ok(st) => st,
+        Err(_) => return Vec::new(),
+    };
+    stmt.query_map(params![row_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+}
+
 /// The one student of a single-student occurrence, None for groups/empty.
 /// Membership of series instances lives on the parent row — `occ_id`'s part
 /// before `@` covers both singles and generated instances.
@@ -323,6 +375,34 @@ fn finish_wizard(
     Ok(())
 }
 
+fn finish_review_wizard(conn: &Connection, session: &ReviewSession, text: &str) -> Result<(), String> {
+    // Merge, not overwrite: the bot only knows about the text. When a review
+    // of this triple already exists (written in the app), its mood, phrase
+    // and visibility survive — the bot never asks about them.
+    let existing = conn
+        .query_row(
+            "SELECT mood, phrase, visible_to_student FROM lesson_reviews WHERE lesson_id = ?1 AND lesson_date = ?2 AND student_id = ?3 AND deleted_at IS NULL",
+            params![session.lesson_row_id, session.lesson_date, session.student_id],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)? != 0)),
+        )
+        .ok();
+    let (mood, phrase, visible) = existing.unwrap_or((None, None, true));
+    crate::commands::reviews::upsert_review(
+        conn,
+        &crate::models::ReviewInput {
+            lesson_id: session.lesson_row_id.clone(),
+            lesson_date: session.lesson_date.clone(),
+            student_id: session.student_id.clone(),
+            mood,
+            phrase,
+            text: Some(text.to_string()),
+            visible_to_student: visible,
+        },
+    )?;
+    rwizard_clear(conn);
+    Ok(())
+}
+
 // ---------- callbacks ----------
 
 async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
@@ -385,6 +465,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         "h" => {
             // Start the wizard: only single-student lessons can receive homework.
             bot.answer_callback(&cb.id, None).await?;
+            rwizard_clear(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 if let (Some(student_id), Some(occ)) = (single_student_of_occ(&conn, &occ_id), find_occ(&conn, &occ_id)) {
                     let session = WizardSession {
@@ -396,6 +477,60 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                     bot.send(chat_id, t.hw_ask_text(), Some(messages::hw_text_markup(&t)), false).await?;
                 }
             }
+        }
+        "rv" => {
+            // Start the review flow: single-student lessons go straight to the
+            // text step, groups pick the student first.
+            bot.answer_callback(&cb.id, None).await?;
+            wizard_clear(&conn);
+            if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
+                let members = members_of_occ(&conn, &occ_id);
+                let tz = occurrences::timezone(&conn);
+                if let (Some(date), Some(occ)) = (occ_local_date(&conn, &occ_id, tz), find_occ(&conn, &occ_id)) {
+                    let lesson_date = date.format("%Y-%m-%d").to_string();
+                    if members.len() == 1 {
+                        let session = ReviewSession {
+                            lesson_row_id: occ.row_id.clone(),
+                            lesson_date,
+                            student_id: members[0].0.clone(),
+                        };
+                        rwizard_save(&conn, &session)?;
+                        bot.send(chat_id, t.rv_ask_text(), Some(messages::review_text_markup(&t)), false).await?;
+                    } else if members.len() > 1 {
+                        let r = d.r.unwrap_or_default();
+                        let picker: Vec<(String, String)> = members
+                            .iter()
+                            .take(5)
+                            .map(|(id, name)| (id.chars().take(8).collect(), name.clone()))
+                            .collect();
+                        bot.send(chat_id, t.rv_pick_student(), Some(messages::review_student_markup(&t, r, &picker)), false).await?;
+                    }
+                }
+            }
+        }
+        "rs" => {
+            // Student picked in a group: open the text step for them.
+            bot.answer_callback(&cb.id, None).await?;
+            if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
+                let prefix = d.v.clone().unwrap_or_default();
+                let member = members_of_occ(&conn, &occ_id).into_iter().find(|(id, _)| id.starts_with(&prefix));
+                let tz = occurrences::timezone(&conn);
+                if let (Some((student_id, _)), Some(date), Some(occ)) = (member, occ_local_date(&conn, &occ_id, tz), find_occ(&conn, &occ_id)) {
+                    let session = ReviewSession {
+                        lesson_row_id: occ.row_id.clone(),
+                        lesson_date: date.format("%Y-%m-%d").to_string(),
+                        student_id,
+                    };
+                    rwizard_save(&conn, &session)?;
+                    bot.edit_markup(chat_id, msg_id, None).await.ok();
+                    bot.send(chat_id, t.rv_ask_text(), Some(messages::review_text_markup(&t)), false).await?;
+                }
+            }
+        }
+        "rc" => {
+            rwizard_clear(&conn);
+            bot.answer_callback(&cb.id, Some(t.rv_cancelled())).await?;
+            bot.edit_markup(chat_id, msg_id, None).await.ok();
         }
         "hc" => {
             wizard_clear(&conn);
@@ -474,8 +609,9 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                     // while the question is enabled in the app's settings.
                     if action == "completed" && setting(&conn, "hw_wrapup_enabled").as_deref() != Some("0") {
                         if let (Some(occ), Some(r)) = (occ_id.as_deref(), d.r) {
-                            if single_student_of_occ(&conn, occ).is_some() {
-                                bot.send(chat_id, t.hw_ask_assign(), Some(messages::hw_after_done_markup(&t, r)), false).await?;
+                            if !members_of_occ(&conn, occ).is_empty() {
+                                let with_homework = single_student_of_occ(&conn, occ).is_some();
+                                bot.send(chat_id, t.add_what(), Some(messages::after_done_markup(&t, r, with_homework)), false).await?;
                             }
                         }
                     }
