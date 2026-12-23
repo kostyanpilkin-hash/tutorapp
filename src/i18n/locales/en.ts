@@ -626,6 +626,8 @@ const en = {
     visibleToStudent: "Visible to the student once the bot is connected",
     hiddenFromStudent: "Only for you",
     lessonOn: "lesson {{date}}",
+    showMore: "Show full",
+    showLess: "Collapse",
     sectionLesson: "Lesson reviews",
   },
   payremind: {

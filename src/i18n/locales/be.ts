@@ -626,6 +626,8 @@ const be = {
     visibleToStudent: "Будзе бачны вучню, калі падключыцца бот",
     hiddenFromStudent: "Толькі для вас",
     lessonOn: "занятак {{date}}",
+    showMore: "Паказаць цалкам",
+    showLess: "Згарнуць",
     sectionLesson: "Водгукі пра занятак",
   },
   payremind: {
