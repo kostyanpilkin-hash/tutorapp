@@ -46,7 +46,8 @@ pub const SYNCED_TABLES: &[SyncedTable] = &[
     },
     // Архив долгов: при архивации живые строки удаляются, архив — единственная
     // копия. Не синхронизировать = молча терять историю долгов на втором
-    // устройстве. Таблицы append-only, объявленного PK нет — ключ составной.
+    // устройстве. Восстановление из архива удаляет архивные строки — delete-
+    // триггеры нужны тоже. Объявленного PK нет — ключ составной.
     SyncedTable { name: "lesson_archive", pk: &["id"], soft_delete: false },
     SyncedTable { name: "archived_lessons", pk: &["archive_id", "id"], soft_delete: false },
     SyncedTable {
