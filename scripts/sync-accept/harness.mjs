@@ -8,7 +8,7 @@
 // (унаследованный gitignore /sandbox/).
 import { spawn, execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, rmSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -125,9 +125,13 @@ export async function startHost({ port = HOST_PORT, dbPath = join(ACCEPT_DIR, 'h
   };
 }
 
-export async function startInstance({ name, dir, cdpPort }) {
+export async function startInstance({ name, dir, cdpPort, seedDb = null }) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
+  if (seedDb) {
+    // предзасеянная база (копия реальной в S6): кладём до старта приложения
+    copyFileSync(seedDb, join(dir, 'tutor.db'));
+  }
   const child = spawn(APP_EXE, [], {
     env: {
       ...process.env,
