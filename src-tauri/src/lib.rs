@@ -8,6 +8,7 @@ mod occurrences;
 mod recurrence;
 mod scheduler;
 pub mod sync_tables;
+mod sync_client;
 mod sync_control;
 #[cfg(test)]
 mod sync_integration_tests;
@@ -122,6 +123,13 @@ pub fn run() {
             commands::templates::review_phrases_set,
             apply_prepaid_lessons,
             get_student_photo_data_url,
+            sync_client::sync_status,
+            sync_client::set_sync_host,
+            sync_client::disable_sync,
+            sync_client::sync_now,
+            sync_client::list_overwrites,
+            sync_client::restore_overwrite,
+            sync_client::mark_overwrites_seen,
         ])
         .setup(|app| {
         // Sandbox instance: mark the window and start the test harness server.
@@ -134,6 +142,7 @@ pub fn run() {
 
             http_server::maybe_start();
             tauri::async_runtime::spawn(async { telegram::start_bot().await });
+            sync_client::start_sync_loop();
             let open_item = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;

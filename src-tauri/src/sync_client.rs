@@ -1,0 +1,240 @@
+//! Клиент синхронизации в приложении: фоновый цикл и команды.
+//! Механика обмена — в tutor-sync; здесь — время жизни и оболочка.
+use crate::db::AppState;
+use rusqlite::Connection;
+use serde::Serialize;
+use std::sync::Mutex;
+
+/// Открытие отдельного соединения для фоновой синхронизации — как у бота:
+/// журналирование и каскады обязаны совпадать с остальными писателями,
+/// а длинное применение пачки не должно блокировать UI на общем соединении.
+fn open_sync_conn() -> Result<Connection, String> {
+    let conn = Connection::open(crate::db::db_path()).map_err(|e| e.to_string())?;
+    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")
+        .map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct SyncStatus {
+    pub enabled: bool,
+    pub host_url: Option<String>,
+    pub last_sync_at: Option<String>,
+    pub last_sync_error: Option<String>,
+    pub unseen_overwrites: i64,
+    pub device_id: String,
+}
+
+pub fn read_status(conn: &Connection) -> Result<SyncStatus, String> {
+    let g = |k: &str| tutor_sync::client::meta_get(conn, k);
+    let unseen: i64 = conn
+        .query_row("SELECT COUNT(*) FROM _overwrites WHERE seen = 0", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let host_url = g("host_url").filter(|u| !u.is_empty());
+    Ok(SyncStatus {
+        enabled: host_url.is_some(),
+        host_url,
+        last_sync_at: g("last_sync_at"),
+        last_sync_error: g("last_sync_error"),
+        unseen_overwrites: unseen,
+        device_id: g("device_id").unwrap_or_default(),
+    })
+}
+
+pub fn set_host(conn: &Connection, url: &str) -> Result<(), String> {
+    tutor_sync::client::meta_set(conn, "host_url", url.trim().trim_end_matches('/'))
+}
+
+pub fn clear_host(conn: &Connection) -> Result<(), String> {
+    conn.execute("DELETE FROM _sync_meta WHERE key = 'host_url'", []).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct OverwriteEntry {
+    pub id: String,
+    pub table_name: String,
+    pub row_id: String,
+    pub loser_json: String,
+    pub winner_json: String,
+    pub created_at: String,
+    pub seen: bool,
+}
+
+pub fn read_overwrites(conn: &Connection) -> Result<Vec<OverwriteEntry>, String> {
+    let mut st = conn
+        .prepare("SELECT id, table_name, row_id, loser_json, winner_json, created_at, seen FROM _overwrites ORDER BY created_at DESC, rowid DESC")
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(OverwriteEntry {
+                id: r.get(0)?,
+                table_name: r.get(1)?,
+                row_id: r.get(2)?,
+                loser_json: r.get(3)?,
+                winner_json: r.get(4)?,
+                created_at: r.get(5)?,
+                seen: r.get::<_, i64>(6)? != 0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+/// Общий замок прогонов: фоновый цикл и ручная кнопка никогда не бегут
+/// одновременно — иначе два push одной очереди устроили бы гонку водоразделов.
+fn run_lock() -> &'static tokio::sync::Mutex<()> {
+    static L: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    L.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// Один прогон под общим замком на переданном соединении.
+/// Хост не настроен — не ошибка, а пустой отчёт: цикл просто спит дальше.
+async fn run_sync_serialized(db: &Mutex<Connection>) -> Result<tutor_sync::SyncReport, String> {
+    let host = {
+        let conn = db.lock().map_err(|e| e.to_string())?;
+        tutor_sync::client::meta_get(&conn, "host_url").filter(|u| !u.trim().is_empty())
+    };
+    let Some(host) = host else {
+        return Ok(tutor_sync::SyncReport::default());
+    };
+    let _guard = run_lock().lock().await;
+    tutor_sync::sync_once(db, &host).await
+}
+
+/// Фоновый цикл: собственное соединение (UI не блокируется), ритм — по
+/// правилам next_delay, ошибки не смертельны — хост может спать или быть
+/// выключенным, это норма жизни локального обмена.
+pub fn start_sync_loop() {
+    tauri::async_runtime::spawn(async move {
+        let conn = match open_sync_conn() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("sync loop: no connection: {e}");
+                return;
+            }
+        };
+        let db = Mutex::new(conn);
+        let mut backoff = std::time::Duration::from_secs(5);
+        loop {
+            let r = run_sync_serialized(&db).await;
+            let (sleep, nb) = tutor_sync::next_delay(&r, backoff);
+            backoff = nb;
+            if !sleep.is_zero() {
+                tokio::time::sleep(sleep).await;
+            }
+        }
+    });
+}
+
+// ---------- команды ----------
+
+#[tauri::command]
+pub fn sync_status(state: tauri::State<AppState>) -> Result<SyncStatus, String> {
+    state.pool.with_conn(read_status)
+}
+
+#[tauri::command]
+pub fn set_sync_host(state: tauri::State<AppState>, url: String) -> Result<(), String> {
+    state.pool.with_conn(|c| set_host(c, &url))
+}
+
+#[tauri::command]
+pub fn disable_sync(state: tauri::State<AppState>) -> Result<(), String> {
+    state.pool.with_conn(clear_host)
+}
+
+#[tauri::command]
+pub async fn sync_now(_state: tauri::State<'_, AppState>) -> Result<tutor_sync::SyncReport, String> {
+    // Свежое короткое соединение: ручной прогон редок, а держать постоянное
+    // второе соединение ради него незачем. Замок общий — цикл подождёт.
+    let conn = open_sync_conn()?;
+    let db = Mutex::new(conn);
+    run_sync_serialized(&db).await
+}
+
+#[tauri::command]
+pub fn list_overwrites(state: tauri::State<AppState>) -> Result<Vec<OverwriteEntry>, String> {
+    state.pool.with_conn(read_overwrites)
+}
+
+#[tauri::command]
+pub fn restore_overwrite(state: tauri::State<AppState>, id: String) -> Result<(), String> {
+    state.pool.with_conn(|c| tutor_sync::restore_loser(c, &id))
+}
+
+#[tauri::command]
+pub fn mark_overwrites_seen(state: tauri::State<AppState>) -> Result<(), String> {
+    state.pool.with_conn(|c| {
+        c.execute("UPDATE _overwrites SET seen = 1 WHERE seen = 0", []).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conn() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        crate::db::migrations::run(&c).unwrap();
+        c
+    }
+
+    #[test]
+    fn status_reflects_meta_and_unseen() {
+        let c = conn();
+        let s = read_status(&c).unwrap();
+        assert!(!s.enabled, "без host_url обмен выключен");
+        assert!(!s.device_id.is_empty(), "device_id чеканится миграцией");
+        assert_eq!(s.unseen_overwrites, 0);
+        set_host(&c, "http://127.0.0.1:4571/").unwrap();
+        let s = read_status(&c).unwrap();
+        assert!(s.enabled);
+        assert_eq!(s.host_url.as_deref(), Some("http://127.0.0.1:4571"), "хвостовой слеш срезан");
+        c.execute(
+            "INSERT INTO _overwrites (id, table_name, row_id, loser_json, winner_json, created_at) VALUES ('o1', 'students', 's1', '{}', '{}', '1')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(read_status(&c).unwrap().unseen_overwrites, 1);
+    }
+
+    #[test]
+    fn disable_clears_host() {
+        let c = conn();
+        set_host(&c, "http://x").unwrap();
+        clear_host(&c).unwrap();
+        assert!(!read_status(&c).unwrap().enabled);
+    }
+
+    #[test]
+    fn overwrites_listed_newest_first() {
+        let c = conn();
+        for (id, ts) in [("o1", "2026-01-01"), ("o2", "2026-01-02")] {
+            c.execute(
+                "INSERT INTO _overwrites (id, table_name, row_id, loser_json, winner_json, created_at) VALUES (?1, 'students', 's1', '{}', '{}', ?2)",
+                rusqlite::params![id, ts],
+            )
+            .unwrap();
+        }
+        let list = read_overwrites(&c).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "o2", "свежие первыми");
+        assert!(!list[0].seen);
+    }
+
+    #[tokio::test]
+    async fn run_lock_is_shared() {
+        // Механика одного замка: занятый guard исключает второй прогон.
+        let guard = run_lock().lock().await;
+        assert!(run_lock().try_lock().is_err(), "второй прогон ждёт, а не дублирует");
+        drop(guard);
+        assert!(run_lock().try_lock().is_ok());
+    }
+}
