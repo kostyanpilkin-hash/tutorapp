@@ -36,9 +36,11 @@ set.run('tg_evening_time', hhmm);
 console.log(`таймзона ${tz}, дайджесты настроены на ${hhmm}`);
 
 // Чистим прежний посев (каскады снесут связанное)
+db.exec("PRAGMA busy_timeout=5000");
+db.exec("DELETE FROM homework WHERE id LIKE 'seed-%'");
+db.exec("DELETE FROM lesson_students WHERE lesson_id LIKE 'seed-%'");
 db.exec("DELETE FROM lessons WHERE id LIKE 'seed-%'");
 db.exec("DELETE FROM students WHERE id LIKE 'seed-%'");
-db.exec("DELETE FROM homework WHERE id LIKE 'seed-%'");
 
 const insStudent = db.prepare(`INSERT INTO students
   (id, name, notes, timezone, default_cost, default_currency, default_duration, paid_lessons, archived, created_at, updated_at)
@@ -75,12 +77,12 @@ insLS.run(l3, petr, 1500, 'RUB');
 
 // Долг Петра: проведённое вчера занятие без оплаты (разовое, не серия)
 const l4 = uid();
-insLesson.run(l4, 'Пётр Должников', 'Физика', iso(now - 26 * 60 * MIN), 60, 1500, 'RUB', 'conducted', 'unpaid', null, iso(now), iso(now));
+insLesson.run(l4, 'Пётр Должников', 'Физика', iso(now - 26 * 60 * MIN), 60, 1500, 'RUB', 'completed', 'unpaid', null, iso(now), iso(now));
 insLS.run(l4, petr, 1500, 'RUB');
 
 // Старый долг архивного — должен молчать в напоминаниях
 const l5 = uid();
-insLesson.run(l5, 'Архив Старый', 'История', iso(now - 30 * 24 * 60 * MIN), 60, 1000, 'RUB', 'conducted', 'unpaid', null, iso(now), iso(now));
+insLesson.run(l5, 'Архив Старый', 'История', iso(now - 30 * 24 * 60 * MIN), 60, 1000, 'RUB', 'completed', 'unpaid', null, iso(now), iso(now));
 insLS.run(l5, arch, 1000, 'RUB');
 
 // Домашка Марии со сроком сегодня — строка в дайджесте
