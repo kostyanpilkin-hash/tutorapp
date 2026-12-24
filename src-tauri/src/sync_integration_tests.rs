@@ -319,3 +319,136 @@ fn composite_key_rows_converge() {
     assert_eq!(n, 0, "удаление строки с составным ключом доехало");
     assert!(tombstone(&b, "reminder_snoozes", "l1\u{1f}2026-12-24T10:00:00Z\u{1f}15").is_some());
 }
+
+// ---------- сквозные сценарии T2.3: клиентский цикл через настоящий хост ----------
+
+use std::sync::Mutex;
+use tutor_sync::{create_host_schema, host_router};
+
+fn mutex_db() -> Mutex<Connection> {
+    Mutex::new(db())
+}
+
+/// Настоящий хост на свободном порту в этом же процессе.
+async fn spawn_host() -> String {
+    let hconn = Connection::open_in_memory().unwrap();
+    create_host_schema(&hconn).unwrap();
+    let app = host_router(std::sync::Arc::new(Mutex::new(hconn)));
+    let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn overwrite_count_m(m: &Mutex<Connection>) -> i64 {
+    overwrite_count(&m.lock().unwrap())
+}
+
+#[tokio::test]
+async fn full_loop_converges_two_real_dbs() {
+    let host = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_student(&conn, "s1", "Иван");
+        insert_lesson(&conn, "l1");
+    }
+    let ra = tutor_sync::sync_once(&a, &host).await.unwrap();
+    assert!(ra.pushed >= 2, "ученик и занятие уехали: {}", ra.pushed);
+    let rb = tutor_sync::sync_once(&b, &host).await.unwrap();
+    assert!(rb.pulled >= 2);
+    {
+        let conn = b.lock().unwrap();
+        assert_eq!(student_name(&conn, "s1").as_deref(), Some("Иван"));
+        assert!(lesson_subject(&conn, "l1").is_some(), "занятие доехало через живой хост");
+        // last_seq продвинулся — повторный прогон пустой.
+    }
+    let rb2 = tutor_sync::sync_once(&b, &host).await.unwrap();
+    assert_eq!(rb2.pulled, 0, "повтор пуст — водораздел на месте");
+    assert_eq!(overwrite_count_m(&a), 0);
+    assert_eq!(overwrite_count_m(&b), 0);
+}
+
+#[tokio::test]
+async fn independent_histories_same_content_no_overwrite_storm() {
+    // Review Focus 2: две базы, в каждой НЕЗАВИСИМО создан одинаковый ученик
+    // с одинаковым id и содержимым — первый обмен не должен устроить лавину
+    // перезаписей: идемпотентный пропуск по same_content гасит шторм.
+    let host = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        insert_student(&a.lock().unwrap(), "s1", "Иван");
+        insert_student(&b.lock().unwrap(), "s1", "Иван");
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    assert_eq!(overwrite_count_m(&a), 0, "одинаковое содержимое — не конфликт");
+    assert_eq!(overwrite_count_m(&b), 0);
+    let conn = b.lock().unwrap();
+    assert_eq!(student_name(&conn, "s1").as_deref(), Some("Иван"));
+}
+
+#[tokio::test]
+async fn edit_during_flight_then_next_edit_converges() {
+    // Review Focus 5: A правит и пушит; B до pull-а правит ту же строку —
+    // встреча честно журналируется; следующая правка B уезжает на A.
+    let host = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        insert_student(&a.lock().unwrap(), "s1", "Иван");
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    // A правит дважды (v3) и уезжает на хост; B офлайн правит один раз (v2).
+    {
+        let conn = a.lock().unwrap();
+        rename_student(&conn, "s1", "Пётр");
+        rename_student(&conn, "s1", "Пётр второй");
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    {
+        rename_student(&b.lock().unwrap(), "s1", "Локальная правка B");
+    }
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    {
+        let conn = b.lock().unwrap();
+        assert_eq!(student_name(&conn, "s1").as_deref(), Some("Пётр второй"), "новейшая версия победила");
+        assert_eq!(overwrite_count(&conn), 1, "встреча видна на B");
+    }
+    // Следующая правка на B — новая версия поверх победителя, доезжает до A.
+    {
+        rename_student(&b.lock().unwrap(), "s1", "Финал от B");
+    }
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    {
+        let conn = a.lock().unwrap();
+        assert_eq!(student_name(&conn, "s1").as_deref(), Some("Финал от B"), "правка поверх победителя доехала");
+    }
+}
+
+#[tokio::test]
+async fn first_sync_of_history_db_is_clean() {
+    // База с посевом очереди подключается к пустому хосту: весь посев уезжает,
+    // ничего не приезжает, перезаписей нет.
+    let host = spawn_host().await;
+    let a = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_student(&conn, "s1", "Иван");
+        insert_lesson(&conn, "l1");
+    }
+    let r = tutor_sync::sync_once(&a, &host).await.unwrap();
+    assert!(r.pushed >= 2, "посев уехал");
+    assert_eq!(r.pulled, 0, "пустая лента — ничего не приезжает");
+    assert_eq!(overwrite_count_m(&a), 0);
+    let conn = a.lock().unwrap();
+    let n: i64 = conn.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 0, "очередь убрана после подтверждения");
+}
