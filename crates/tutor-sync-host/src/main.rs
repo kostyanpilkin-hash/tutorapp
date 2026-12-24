@@ -2,67 +2,10 @@
 //! Ничего не знает о доменных таблицах и правилах LWW — принимает изменения
 //! устройств в ленту и отдаёт её в порядке прибытия. Сходимость обеспечивают
 //! детерминированные правила применения на клиентах (крейт tutor-sync).
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    response::Json,
-    routing::{get, post},
-    Router,
-};
+//! Вся механика — в tutor_sync::host_web; здесь только открытие базы и порт.
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use tutor_sync::{create_host_schema, host_epoch, pull_entries, push_entries, Change, StoredChange};
-
-type Shared = Arc<Mutex<Connection>>;
-
-#[derive(Deserialize)]
-struct PushBody {
-    device_id: String,
-    entries: Vec<Change>,
-}
-
-#[derive(Serialize)]
-struct PushReply {
-    accepted: usize,
-}
-
-#[derive(Deserialize)]
-struct PullQuery {
-    since: Option<i64>,
-    limit: Option<i64>,
-}
-
-#[derive(Serialize)]
-struct PullReply {
-    changes: Vec<StoredChange>,
-    max_seq: i64,
-    has_more: bool,
-    /// Эпоха ленты: пересозданная база хоста — другая семья, клиенты
-    /// перечитывают всё с нуля под сверку.
-    epoch: String,
-}
-
-async fn push(State(db): State<Shared>, Json(body): Json<PushBody>) -> Result<Json<PushReply>, (StatusCode, String)> {
-    let conn = db.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "блокировка базы".to_string()))?;
-    let accepted = push_entries(&conn, &body.device_id, &body.entries)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(PushReply { accepted }))
-}
-
-async fn pull(State(db): State<Shared>, Query(q): Query<PullQuery>) -> Result<Json<PullReply>, (StatusCode, String)> {
-    let conn = db.lock().map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "блокировка базы".to_string()))?;
-    let since = q.since.unwrap_or(0);
-    let limit = q.limit.unwrap_or(500).min(5000);
-    let (changes, max_seq, has_more) =
-        pull_entries(&conn, since, limit).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let epoch = host_epoch(&conn).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(PullReply { changes, max_seq, has_more, epoch }))
-}
-
-fn router(db: Shared) -> Router {
-    Router::new().route("/push", post(push)).route("/pull", get(pull)).with_state(db)
-}
+use tutor_sync::{create_host_schema, host_router};
 
 fn open_db(path: &std::path::Path) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(|e| e.to_string())?;
@@ -82,7 +25,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let app = router(Arc::new(Mutex::new(conn)));
+    let app = host_router(Arc::new(Mutex::new(conn)));
 
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let listener = match tokio::net::TcpListener::bind(addr).await {
@@ -103,8 +46,9 @@ async fn main() {
 mod tests {
     use super::*;
     use tutor_sync::Op;
+    use tutor_sync::Change;
 
-    fn test_db() -> Shared {
+    fn test_db() -> Arc<Mutex<Connection>> {
         let conn = Connection::open_in_memory().unwrap();
         create_host_schema(&conn).unwrap();
         Arc::new(Mutex::new(conn))
@@ -128,7 +72,7 @@ mod tests {
         // Поднимаем настоящий сервер на ephemeral-порту.
         let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = router(test_db());
+        let app = host_router(test_db());
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
