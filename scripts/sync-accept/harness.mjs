@@ -227,8 +227,19 @@ export function openDb(dir) {
   return new DatabaseSync(join(dir, 'tutor.db'));
 }
 
+/// Строки с нормализованным порядком ключей. База с многолетней историей
+/// (копия владельца в S6) и свежая база имеют РАЗНЫЙ физический порядок
+/// колонок: ALTER TABLE добавляет в конец, а CREATE TABLE свежей базы
+/// создаёт сразу в финальном. SELECT * отдаёт ключи в физическом порядке —
+/// без сортировки построчное сравнение ложно расходится всегда. Продукту
+/// порядок безразличен (везде именованные колонки), жгут обязан тоже.
 export function rows(db, sql, params = []) {
-  return db.prepare(sql).all(...params);
+  return db.prepare(sql).all(...params).map((row) => {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
+    const out = {};
+    for (const k of Object.keys(row).sort()) out[k] = row[k];
+    return out;
+  });
 }
 
 /// Построчное сравнение таблиц двух баз. Возвращает null при равенстве,
