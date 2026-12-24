@@ -12,7 +12,7 @@ use axum::{
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use tutor_sync::{create_host_schema, pull_entries, push_entries, Change, StoredChange};
+use tutor_sync::{create_host_schema, host_epoch, pull_entries, push_entries, Change, StoredChange};
 
 type Shared = Arc<Mutex<Connection>>;
 
@@ -38,6 +38,9 @@ struct PullReply {
     changes: Vec<StoredChange>,
     max_seq: i64,
     has_more: bool,
+    /// Эпоха ленты: пересозданная база хоста — другая семья, клиенты
+    /// перечитывают всё с нуля под сверку.
+    epoch: String,
 }
 
 async fn push(State(db): State<Shared>, Json(body): Json<PushBody>) -> Result<Json<PushReply>, (StatusCode, String)> {
@@ -53,7 +56,8 @@ async fn pull(State(db): State<Shared>, Query(q): Query<PullQuery>) -> Result<Js
     let limit = q.limit.unwrap_or(500).min(5000);
     let (changes, max_seq, has_more) =
         pull_entries(&conn, since, limit).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(PullReply { changes, max_seq, has_more }))
+    let epoch = host_epoch(&conn).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(PullReply { changes, max_seq, has_more, epoch }))
 }
 
 fn router(db: Shared) -> Router {
@@ -155,6 +159,7 @@ mod tests {
         assert_eq!(changes[1]["row_id"], "s2");
         assert_eq!(reply["has_more"], false);
         assert!(reply["max_seq"].as_i64().unwrap() > 0);
+        assert!(reply["epoch"].as_str().map(|s| !s.is_empty()).unwrap_or(false), "эпоха в ответе");
 
         // since отсекает виденное
         let first_seq = changes[0]["seq"].as_i64().unwrap();

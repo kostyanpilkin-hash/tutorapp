@@ -22,7 +22,23 @@ pub fn create_schema(conn: &Connection) -> Result<(), String> {
             UNIQUE(device_id, client_seq)
         )",
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        .map_err(|e| e.to_string())
+}
+
+/// Эпоха ленты: чеканится uuid-ом при первом чтении и живёт вместе с базой
+/// хоста. Пересозданная лента получает новую эпоху — клиенты по ней узнают,
+/// что нумерация началась заново, и перечитывают всё с нуля под сверку
+/// (решение Р3 плана T2.3).
+pub fn host_epoch(conn: &Connection) -> Result<String, String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO _meta (key, value) VALUES ('epoch', ?1)",
+        [uuid::Uuid::new_v4().to_string()],
+    )
+    .map_err(|e| e.to_string())?;
+    conn.query_row("SELECT value FROM _meta WHERE key = 'epoch'", [], |r| r.get(0))
+        .map_err(|e| e.to_string())
 }
 
 /// Запись ленты: то же изменение плюс хостовый порядковый номер.
@@ -159,6 +175,22 @@ mod tests {
             base_version: version - 1,
             row_json: Some(serde_json::json!({"id": row, "name": "Иван", "version": version})),
         }
+    }
+
+    #[test]
+    fn epoch_is_minted_once_and_stable() {
+        let conn = db();
+        let e1 = host_epoch(&conn).unwrap();
+        let e2 = host_epoch(&conn).unwrap();
+        assert!(!e1.is_empty());
+        assert_eq!(e1, e2, "эпоха чеканится один раз");
+    }
+
+    #[test]
+    fn fresh_host_has_fresh_epoch() {
+        let a = db();
+        let b = db();
+        assert_ne!(host_epoch(&a).unwrap(), host_epoch(&b).unwrap(), "пересозданная лента — другая семья");
     }
 
     #[test]
