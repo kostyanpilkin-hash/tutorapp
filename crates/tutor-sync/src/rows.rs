@@ -159,6 +159,76 @@ pub fn write_row(conn: &Connection, table: &str, row: &Value) -> Result<(), rusq
     Ok(())
 }
 
+/// Пары (row_id, version) живых строк таблицы в порядке, безопасном для
+/// ленты: у таблицы с self-FK (см. SELF_FK в tutor-core) родители идут
+/// раньше детей; у прочих — как лежат. Инвариант обоснован в SELF_FK.
+/// Реализация — проходами по снятому списку: выдаём строки без родителя
+/// и те, чей родитель уже выдан; зацикленные (не должны существовать)
+/// дописываются в конец — потерять строку хуже, чем нарушить порядок.
+pub fn rows_in_feed_order(conn: &Connection, table: &str) -> Result<Vec<(String, i64)>, rusqlite::Error> {
+    let self_fk = tutor_core::sync_tables::SELF_FK.iter().find(|(t, _)| *t == table).map(|(_, c)| *c);
+    let Some(parent_col) = self_fk else {
+        // Быстрый путь: порядок не значим, только версии к ключам.
+        let mut out = Vec::new();
+        for id in live_row_ids(conn, table)? {
+            let v = row_json(conn, table, &id)?
+                .and_then(|r| r["version"].as_i64())
+                .unwrap_or(1);
+            out.push((id, v));
+        }
+        return Ok(out);
+    };
+    let pk = pk_columns(conn, table)?;
+    if pk.len() != 1 {
+        // Составной ключ с self-FK в схеме не встречается; честный отказ
+        // лучше молча неправильного порядка.
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let sql = format!("SELECT {}, {parent_col}, version FROM {table}", pk[0]);
+    let mut st = conn.prepare(&sql)?;
+    let rows = st.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })?;
+    let mut pending: Vec<(String, Option<String>, i64)> = Vec::new();
+    for r in rows {
+        pending.push(r?);
+    }
+    let mut emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out: Vec<(String, i64)> = Vec::new();
+    loop {
+        let before = pending.len();
+        let mut rest = Vec::new();
+        for (id, parent, version) in pending {
+            let ready = match &parent {
+                None => true,
+                Some(p) => p.is_empty() || emitted.contains(p),
+            };
+            if ready {
+                emitted.insert(id.clone());
+                out.push((id, version));
+            } else {
+                rest.push((id, parent, version));
+            }
+        }
+        pending = rest;
+        if pending.is_empty() {
+            return Ok(out);
+        }
+        if pending.len() == before {
+            // Никто не продвинулся — цикл или родитель вне выборки. Дописываем
+            // в оставшемся порядке: потерять строку хуже нарушенного порядка.
+            for (id, _, version) in pending {
+                out.push((id, version));
+            }
+            return Ok(out);
+        }
+    }
+}
+
 /// Удаление строки по первичному ключу.
 pub fn delete_row(conn: &Connection, table: &str, row_id: &str) -> Result<(), rusqlite::Error> {
     let pk = pk_columns(conn, table)?;
@@ -189,3 +259,61 @@ pub fn normalized(v: &Value) -> Value {
 pub fn same_content(a: &Value, b: &Value) -> bool {
     canonical(&normalized(a)) == canonical(&normalized(b))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Toy-таблица с self-FK, имитирующая lessons.recurrence_parent_id.
+    /// Чтобы помощник увидел таблицу в SELF_FK, имя обязано быть lessons.
+    fn conn() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE lessons (
+                id TEXT PRIMARY KEY,
+                recurrence_parent_id TEXT REFERENCES lessons(id),
+                version INTEGER NOT NULL DEFAULT 1);
+             CREATE TABLE plain (id TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1);",
+        )
+        .unwrap();
+        c
+    }
+
+    #[test]
+    fn feed_order_places_parents_before_children_despite_rowid_inversion() {
+        let c = conn();
+        // Честная инверсия rowid: ребёнок вставлен раньше родителя (FK нет в
+        // toy-схеме — объявлена ссылка, но enforcement включим после вставки).
+        c.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO lessons (id, recurrence_parent_id, version) VALUES
+                ('grandchild', 'child', 1),
+                ('child', 'root', 2),
+                ('root', NULL, 1),
+                ('solo', NULL, 3);
+             PRAGMA foreign_keys = ON;",
+        )
+        .unwrap();
+        let order: Vec<String> = rows_in_feed_order(&c, "lessons")
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        let pos = |id: &str| order.iter().position(|x| x == id).unwrap();
+        assert!(pos("root") < pos("child"), "корень раньше ребёнка: {order:?}");
+        assert!(pos("child") < pos("grandchild"), "ребёнок раньше внука: {order:?}");
+        // Версии едут вместе со строками.
+        let versions: Vec<(String, i64)> = rows_in_feed_order(&c, "lessons").unwrap();
+        assert!(versions.iter().any(|(id, v)| id == "child" && *v == 2));
+    }
+
+    #[test]
+    fn feed_order_plain_table_keeps_all_rows() {
+        let c = conn();
+        c.execute_batch("INSERT INTO plain (id, version) VALUES ('a', 1), ('b', 4);").unwrap();
+        let rows = rows_in_feed_order(&c, "plain").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|(id, v)| id == "b" && *v == 4));
+    }
+}
+

@@ -140,7 +140,12 @@ pub fn apply_batch(conn: &Connection, own_device_id: &str, changes: &[Change]) -
             if ch.device_id == own_device_id {
                 continue;
             }
-            out.push(apply_change(c, ch).map_err(|e| e.to_string())?);
+            // Без контекста sqlite-ошибка вроде «FOREIGN KEY constraint failed»
+            // не говорит, на какой строке ленты всё встало, — а именно эта
+            // запись и нужна для разбора.
+            out.push(apply_change(c, ch).map_err(|e| {
+                format!("{} {} v{}: {e}", ch.table_name, ch.row_id.replace('\u{1f}', "|"), ch.version)
+            })?);
         }
         Ok(out)
     })

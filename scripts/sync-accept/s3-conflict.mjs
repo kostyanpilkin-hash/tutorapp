@@ -5,7 +5,7 @@
 // Детерминированный тай-брейк обязан дать одинакового победителя на обеих
 // сторонах — сходимость важнее конкретного исхода.
 // Запуск: node scripts/sync-accept/s3-conflict.mjs
-import { scenario, invoke, convergeEqual, waitConverge, startHost, waitFor, log, openDb, rows } from './harness.mjs';
+import { scenario, invoke, convergeEqual, waitConverge, startHost, waitFor, log, openDb } from './harness.mjs';
 
 function studentInput(name) {
   return {

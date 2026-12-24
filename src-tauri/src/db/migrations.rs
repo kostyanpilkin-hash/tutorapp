@@ -711,6 +711,21 @@ fn seed_outbox_if_needed(conn: &Connection) -> Result<(), String> {
         return Ok(());
     }
     for t in tutor_core::sync_tables::SYNCED_TABLES {
+        if tutor_core::sync_tables::SELF_FK.iter().any(|(name, _)| *name == t.name) {
+            // Таблица с self-FK: родители обязаны предшествовать детям (см.
+            // SELF_FK в tutor-core) — перечисляем топологически, построчно.
+            for (id, version) in
+                tutor_sync::rows::rows_in_feed_order(conn, t.name).map_err(|e| e.to_string())?
+            {
+                conn.execute(
+                    "INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+                     VALUES (?1, ?2, 'upsert', ?3, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                    rusqlite::params![t.name, id, version],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            continue;
+        }
         conn.execute(
             &format!(
                 "INSERT INTO _outbox (table_name, row_id, op, version, created_at)
@@ -1058,6 +1073,39 @@ mod sync_tests {
         let total = outbox(&conn).len();
         seed_outbox_if_needed(&conn).unwrap();
         assert_eq!(outbox(&conn).len(), total);
+    }
+
+    #[test]
+    fn seeding_orders_lesson_parents_before_children() {
+        let conn = migrated();
+        // Реальная база за годы жизни переиспользует rowid: исключение серии
+        // может лежать в таблице РАНЬШЕ родителя. Воспроизводим это честно:
+        // ребёнок вставлен первым (FK временно выключен — иначе не вставить).
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             BEGIN;
+             INSERT INTO _sync_control (key, value) VALUES ('suppress', '1');
+             INSERT INTO lessons (id, student_name, subject, start_at, duration_minutes, recurrence_parent_id, recurrence_instance_date, created_at, updated_at)
+             VALUES ('child', 'Иван', '', '2026-01-10T10:00:00Z', 60, 'parent', '2026-01-10', '1', '1');
+             INSERT INTO lessons (id, student_name, subject, start_at, duration_minutes, recurrence_rule, created_at, updated_at)
+             VALUES ('parent', 'Иван', '', '2026-01-03T10:00:00Z', 60, 'weekly', '1', '1');
+             DELETE FROM _sync_control WHERE key = 'suppress';
+             COMMIT;
+             PRAGMA foreign_keys = ON;",
+        )
+        .unwrap();
+        // Контроль фикстуры: ребёнок физически раньше родителя.
+        let child_rowid: i64 = conn.query_row("SELECT rowid FROM lessons WHERE id = 'child'", [], |r| r.get(0)).unwrap();
+        let parent_rowid: i64 = conn.query_row("SELECT rowid FROM lessons WHERE id = 'parent'", [], |r| r.get(0)).unwrap();
+        assert!(child_rowid < parent_rowid, "фикстура обязана иметь инвертированный порядок rowid");
+        conn.execute("DELETE FROM _sync_meta WHERE key = 'outbox_seeded'", []).unwrap();
+        seed_outbox_if_needed(&conn).unwrap();
+        let rows = outbox_for(&conn, "lessons");
+        let pos = |id: &str| rows.iter().position(|r| r.1 == id).unwrap();
+        assert!(
+            pos("parent") < pos("child"),
+            "родитель серии обязан попасть в очередь раньше исключения — иначе применение на другом устройстве упадёт по FK"
+        );
     }
 
     #[test]

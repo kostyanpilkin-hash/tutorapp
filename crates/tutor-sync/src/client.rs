@@ -221,7 +221,20 @@ fn reconcile_sweep(conn: &Connection) -> Result<(), String> {
         }
     }
     for t in tutor_core::sync_tables::SYNCED_TABLES {
-        for id in live_row_ids(conn, t.name).map_err(|e| e.to_string())? {
+        // Порядок досылки тот же, что у посева: у self-FK таблиц родители
+        // раньше детей, иначе применение на другом устройстве встанет по FK.
+        // Фильтрация по seen порядок не портит: относительное следование
+        // сохраняется при вычёркивании.
+        let ids: Vec<String> = if tutor_core::sync_tables::SELF_FK.iter().any(|(name, _)| *name == t.name) {
+            crate::rows::rows_in_feed_order(conn, t.name)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect()
+        } else {
+            live_row_ids(conn, t.name).map_err(|e| e.to_string())?
+        };
+        for id in ids {
             if !seen.contains(&(t.name.to_string(), id.clone())) {
                 enqueue_existing(conn, t.name, &id)?;
             }

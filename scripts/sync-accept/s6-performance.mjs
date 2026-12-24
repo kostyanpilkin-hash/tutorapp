@@ -13,7 +13,7 @@
 //
 // Запуск: node scripts/sync-accept/s6-performance.mjs
 // (копия базы готовится сама из %APPDATA%\TutorApp\tutor.db в sandbox/ — не коммитится)
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -33,6 +33,14 @@ function prepareRealCopy() {
   try {
     db.exec(`VACUUM INTO '${SEED_DB.replace(/'/g, "''")}'`);
   } finally { db.close(); }
+  // Санация копии: в ней боевой токен бота и флаги серверов. Песочницы не должны
+  // ни поллить телеграм (раздерёт обновления с боевым приложением владельца),
+  // ни занимать порт телефонного сервера. Это локальные настройки — на обмен
+  // и объём данных чистка не влияет.
+  const rw = new DatabaseSync(SEED_DB);
+  try {
+    rw.exec("DELETE FROM settings WHERE key LIKE 'tg_%' OR key LIKE 'phone%' OR key = 'cloud_ui'");
+  } finally { rw.close(); }
   const copy = new DatabaseSync(SEED_DB, { readOnly: true });
   try {
     const counts = {};
@@ -56,6 +64,9 @@ let a = null; let b = null; let host = null;
 let pass = false;
 try {
   prepareRealCopy();
+  // Лента хоста стартует чистой: scenario() это делает сам, а тут своя
+  // обвязка — иначе в ленте останутся записи прошлых сценариев.
+  try { rmSync(join(ACCEPT_DIR, 'host.db'), { force: true }); } catch { /* занят */ }
   host = await startHost({});
   a = await startInstance({ name: 'A', dir: join(ACCEPT_DIR, 'a'), cdpPort: 9223, seedDb: SEED_DB });
   b = await startInstance({ name: 'B', dir: join(ACCEPT_DIR, 'b'), cdpPort: 9224 });
