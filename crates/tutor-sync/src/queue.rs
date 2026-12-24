@@ -31,6 +31,25 @@ pub fn with_suppressed<T>(
     }
 }
 
+/// Прямая постановка живой строки в исходящую очередь её текущей версией —
+/// не через триггеры, а явной записью. Нужна сверке семьи (reconcile): строки,
+/// которых нет в новой ленте, должны вернуть себя в семью. Повторная постановка
+/// безвредна: сборка очереди сплавляет дубли.
+pub fn enqueue_existing(conn: &Connection, table: &str, row_id: &str) -> Result<(), String> {
+    let row = crate::rows::row_json(conn, table, row_id).map_err(|e| e.to_string())?;
+    let Some(row) = row else {
+        return Ok(()); // строка удалилась, пока сверкали, — нечего досылать
+    };
+    let version = row["version"].as_i64().unwrap_or(1);
+    conn.execute(
+        "INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+         VALUES (?1, ?2, 'upsert', ?3, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+        rusqlite::params![table, row_id, version],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 struct RawEntry {
     seq: i64,
     table_name: String,
@@ -173,6 +192,24 @@ mod tests {
             rusqlite::params![row_id, op, version],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn enqueue_existing_uses_current_version() {
+        let c = conn();
+        c.execute_batch(
+            "INSERT INTO _sync_control VALUES ('suppress', '1');
+             INSERT INTO t (id, name, version) VALUES ('a', 'живой', 4);
+             DELETE FROM _sync_control;",
+        )
+        .unwrap();
+        enqueue_existing(&c, "t", "a").unwrap();
+        let changes = collect_outbox(&c, "dev", 100).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].version, 4, "уезжает текущая версия строки");
+        assert!(matches!(changes[0].op, Op::Upsert));
+        // Отсутствующая строка — не ошибка, просто нечего досылать.
+        enqueue_existing(&c, "t", "нет-такой").unwrap();
     }
 
     #[test]

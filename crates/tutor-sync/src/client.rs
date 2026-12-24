@@ -143,6 +143,29 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
             return Err(format!("pull отклонён хостом: {}", resp.status()));
         }
         let body: PullReplyWire = resp.json().await.map_err(|e| e.to_string())?;
+
+        // Эпоха: лента пересоздана — это другая семья с чужой нумерацией.
+        // Страница, вычитанная по старому водоразделу, в новой семье не значит
+        // ничего: водораздел в ноль, флаг сверки, перечитываем с начала.
+        {
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            if !body.epoch.is_empty() {
+                match meta_get(&conn, "sync_epoch") {
+                    None => {
+                        meta_set(&conn, "sync_epoch", &body.epoch)?;
+                    }
+                    Some(stored) if stored != body.epoch => {
+                        meta_set(&conn, "sync_epoch", &body.epoch)?;
+                        meta_set(&conn, "last_seq", "0")?;
+                        meta_set(&conn, "sync_reconcile", "1")?;
+                        let _ = conn.execute_batch("DROP TABLE IF EXISTS _sync_seen");
+                        continue; // since перечитается нулём — лента с начала
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         let changes: Vec<Change> = body.changes.iter().map(|c| c.to_change()).collect();
         // В отчёте считаем только чужие: свои записи возвращаются эхом по
         // самой природе общей ленты и тихо пропускаются применением — они
@@ -150,12 +173,27 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
         let count = changes.iter().filter(|c| c.device_id != device_id).count();
         {
             let conn = db.lock().map_err(|e| e.to_string())?;
+            let reconciling = meta_get(&conn, "sync_reconcile").as_deref() == Some("1");
+            if reconciling {
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS _sync_seen (
+                        table_name TEXT NOT NULL, row_id TEXT NOT NULL,
+                        PRIMARY KEY (table_name, row_id)) WITHOUT ROWID",
+                )
+                .map_err(|e| e.to_string())?;
+                for ch in &changes {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO _sync_seen (table_name, row_id) VALUES (?1, ?2)",
+                        rusqlite::params![ch.table_name, ch.row_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
             apply_batch(&conn, &device_id, &changes)?;
-            // Водораздел — после успешного применения; эпоха — задача 3,
-            // здесь просто запоминаем первую встреченную.
+            // Водораздел — после успешного применения.
             meta_set(&conn, "last_seq", &body.max_seq.to_string())?;
-            if meta_get(&conn, "sync_epoch").is_none() && !body.epoch.is_empty() {
-                meta_set(&conn, "sync_epoch", &body.epoch)?;
+            if reconciling && !body.has_more {
+                reconcile_sweep(&conn)?;
             }
         }
         pulled += count;
@@ -165,6 +203,33 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
     }
 
     Ok(SyncReport { pushed, pulled, has_more: has_more_outbox })
+}
+
+/// Финал сверки семьи: живые локальные строки, которых лента так и не
+/// прислала, ставятся в исходящую очередь — они вернут себя в семью ближайшим
+/// push-ем. Надгробия не досылаются: удаления едут лентой как delete-записи.
+/// Сверка снимает за собой и таблицу, и флаг — до полной чистоты.
+fn reconcile_sweep(conn: &Connection) -> Result<(), String> {
+    use crate::queue::enqueue_existing;
+    use crate::rows::live_row_ids;
+    let mut seen = std::collections::HashSet::new();
+    {
+        let mut st = conn.prepare("SELECT table_name, row_id FROM _sync_seen").map_err(|e| e.to_string())?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+        for r in rows {
+            seen.insert(r.map_err(|e| e.to_string())?);
+        }
+    }
+    for t in tutor_core::sync_tables::SYNCED_TABLES {
+        for id in live_row_ids(conn, t.name).map_err(|e| e.to_string())? {
+            if !seen.contains(&(t.name.to_string(), id.clone())) {
+                enqueue_existing(conn, t.name, &id)?;
+            }
+        }
+    }
+    let _ = conn.execute_batch("DROP TABLE IF EXISTS _sync_seen");
+    let _ = conn.execute("DELETE FROM _sync_meta WHERE key = 'sync_reconcile'", []);
+    Ok(())
 }
 
 /// reqwest кладёт url (с потенциально чувствительными параметрами) в текст
