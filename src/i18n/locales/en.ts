@@ -260,7 +260,7 @@ const en = {
     tgStatusLinked: "Connected @{{user}}",
     tgStatusOff: "Not connected",
     syncTitle: "Device sync",
-    syncHint: "Experimental exchange between two computers via a host on the local network. Enter the host address — sync runs itself every 20 seconds.",
+    syncHint: "Experimental exchange between two computers via a host on the local network. Enter the host address — sync runs itself every 10 seconds.",
     syncConnect: "Connect",
     syncDisable: "Disconnect",
     syncDisableConfirm: "Disconnect from the host? Local data stays untouched.",

@@ -21,7 +21,7 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// Размер пачки push и страницы pull.
 const BATCH: i64 = 500;
 
-pub const IDLE: Duration = Duration::from_secs(20);
+pub const IDLE: Duration = Duration::from_secs(10);
 pub const MAX_BACKOFF: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
