@@ -26,6 +26,8 @@ const PUBLIC_SETTINGS: &[&str] = &[
     "tg_quiet_to",
     "hw_wrapup_enabled",
     "payrem_time",
+    // Экспериментальный экран синхронизации: включается вручную, до интерфейса T3.
+    "cloud_ui",
 ];
 
 pub(crate) fn public_settings(conn: &rusqlite::Connection) -> Result<HashMap<String, String>, String> {
@@ -143,6 +145,13 @@ mod tests {
             assert!(!map.contains_key(secret), "{secret} leaked to the UI");
         }
         assert!(!map.values().any(|v| v.contains("SECRET")));
+    }
+
+    #[test]
+    fn cloud_ui_flag_is_public() {
+        let c = conn();
+        set_public_setting(&c, "cloud_ui", "1").unwrap();
+        assert_eq!(public_settings(&c).unwrap().get("cloud_ui").map(|s| s.as_str()), Some("1"));
     }
 
     #[test]
