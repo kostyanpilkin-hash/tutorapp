@@ -495,7 +495,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
             if list.contains(&v) { list.retain(|x| *x != v) } else { list.push(v); list.sort_unstable(); }
             if list.is_empty() { list.push(60); }
             set_setting(&conn, "tg_offsets", &list.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))?;
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             let fields = field_flags(&conn);
             bot.edit_markup(chat_id, msg_id, Some(messages::settings_markup(&t, &offsets(&conn), &fields))).await?;
         }
@@ -505,17 +505,17 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
             if list.contains(&v) { list.retain(|x| *x != v) } else { list.push(v); }
             if list.is_empty() { list.push("student".into()); }
             set_setting(&conn, "tg_fields", &list.join(","))?;
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             bot.edit_markup(chat_id, msg_id, Some(messages::settings_markup(&t, &offsets(&conn), &field_flags(&conn)))).await?;
         }
         "m" => {
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             bot.send(chat_id, t.settings(), None, true).await?;
         }
         "x" => {
             // Cancel confirmation: a self-contained static card (rich-safe —
             // full re-render, no markup-only swap).
-            bot.answer_callback(&cb.id, Some(t.confirm_cancel())).await?;
+            bot.answer_callback(&cb.id, Some(t.confirm_cancel())).await.ok();
             let r = d.r.unwrap_or_default();
             let day_list = d.k.as_deref() == Some("d");
             if let Some(occ_id) = resolve_ref(&conn, r) {
@@ -529,7 +529,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         "b" => {
             // Back from the confirmation: re-render the original card whole —
             // day list exactly, single reminder with the honest minutes left.
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             let tz = occurrences::timezone(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 if d.k.as_deref() == Some("d") {
@@ -552,7 +552,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         }
         "h" => {
             // Start the wizard: only single-student lessons can receive homework.
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             rwizard_clear(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 if let (Some(student_id), Some(occ)) = (single_student_of_occ(&conn, &occ_id), find_occ(&conn, &occ_id)) {
@@ -569,7 +569,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         "rv" => {
             // Start the review flow: single-student lessons go straight to the
             // text step, groups pick the student first.
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             wizard_clear(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 let members = members_of_occ(&conn, &occ_id);
@@ -598,7 +598,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         }
         "rs" => {
             // Student picked in a group: open the text step for them.
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
                 let prefix = d.v.clone().unwrap_or_default();
                 let member = members_of_occ(&conn, &occ_id).into_iter().find(|(id, _)| id.starts_with(&prefix));
@@ -617,25 +617,25 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
         }
         "rc" => {
             rwizard_clear(&conn);
-            bot.answer_callback(&cb.id, Some(t.rv_cancelled())).await?;
+            bot.answer_callback(&cb.id, Some(t.rv_cancelled())).await.ok();
             bot.edit_markup(chat_id, msg_id, None).await.ok();
         }
         "hc" => {
             wizard_clear(&conn);
-            bot.answer_callback(&cb.id, Some(t.hw_cancelled())).await?;
+            bot.answer_callback(&cb.id, Some(t.hw_cancelled())).await.ok();
             bot.edit_markup(chat_id, msg_id, None).await.ok();
         }
         "hn" => {
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             bot.edit_markup(chat_id, msg_id, None).await.ok();
         }
         "hd" => {
             let Some(session) = wizard_load(&conn) else {
-                bot.answer_callback(&cb.id, None).await?;
+                bot.answer_callback(&cb.id, None).await.ok();
                 return Ok(());
             };
             let Some(text) = session.text.clone() else {
-                bot.answer_callback(&cb.id, None).await?;
+                bot.answer_callback(&cb.id, None).await.ok();
                 return Ok(());
             };
             let tz = occurrences::timezone(&conn);
@@ -646,7 +646,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                 _ => None,
             };
             finish_wizard(&conn, &session, &text, due)?;
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
             bot.edit_text(chat_id, msg_id, &messages::hw_confirmation(&t, &text), None).await.ok();
         }
         "X" | "c" | "n" | "p" => {
@@ -669,7 +669,7 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                         "paid" => t.paid_marked(),
                         _ => t.cancelled_marked(),
                     };
-                    bot.answer_callback(&cb.id, Some(toast)).await?;
+                    bot.answer_callback(&cb.id, Some(toast)).await.ok();
                     let tz = occurrences::timezone(&conn);
                     if d.k.as_deref() == Some("d") {
                         // Multi-lesson day list: re-render it with fresh statuses.
@@ -705,12 +705,12 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                     }
                 }
                 None => {
-                    bot.answer_callback(&cb.id, Some("?")).await?;
+                    bot.answer_callback(&cb.id, Some("?")).await.ok();
                 }
             }
         }
         _ => {
-            bot.answer_callback(&cb.id, None).await?;
+            bot.answer_callback(&cb.id, None).await.ok();
         }
     }
     Ok(())
