@@ -547,3 +547,126 @@ async fn reconcile_does_not_resurrect_tombstoned() {
         assert!(lesson_subject(&conn, "l1").is_none(), "зомби не воскрес на {label}");
     }
 }
+
+// ---------- возврат проигравшей (T2.3 задача 4) ----------
+
+fn journal_overwrite_manually(conn: &Connection, table: &str, row_id: &str, loser: &str, winner: &str) -> String {
+    let id = format!("ow-{}", row_id);
+    conn.execute(
+        "INSERT INTO _overwrites (id, table_name, row_id, loser_json, winner_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, '1')",
+        rusqlite::params![id, table, row_id, loser, winner],
+    )
+    .unwrap();
+    id
+}
+
+fn outbox_versions(conn: &Connection, table: &str, row_id: &str) -> Vec<i64> {
+    let mut st = conn
+        .prepare("SELECT version FROM _outbox WHERE table_name = ?1 AND row_id = ?2 ORDER BY seq")
+        .unwrap();
+    st.query_map(rusqlite::params![table, row_id], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+#[test]
+fn restore_upsert_loser_over_upsert_winner() {
+    let conn = db();
+    insert_student(&conn, "s1", "зародыш");
+    rename_student(&conn, "s1", "промежуток");
+    rename_student(&conn, "s1", "Победитель");
+    // Локальная строка на версии победителя v3 — как и бывает в жизни:
+    // перезапись родилась применением победителя.
+    let loser = r#"{"id":"s1","name":"Проигравший","version":2,"created_at":"1","updated_at":"1","archived":0}"#;
+    let winner = r#"{"id":"s1","name":"Победитель","version":3,"created_at":"1","updated_at":"1","archived":0}"#;
+    let ow = journal_overwrite_manually(&conn, "students", "s1", loser, winner);
+    tutor_sync::restore_loser(&conn, &ow).unwrap();
+    assert_eq!(student_name(&conn, "s1").as_deref(), Some("Проигравший"), "содержимое возвращено");
+    let v: i64 = conn.query_row("SELECT version FROM students WHERE id = 's1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, 4, "возврат — winner+1, он новее всего в линии");
+    assert!(!outbox_versions(&conn, "students", "s1").is_empty(), "возврат журналируется");
+    let seen: i64 = conn.query_row("SELECT seen FROM _overwrites WHERE id = ?1", [ow], |r| r.get(0)).unwrap();
+    assert_eq!(seen, 1, "перезапись отмечена просмотренной");
+}
+
+#[test]
+fn restore_upsert_loser_over_delete_winner() {
+    let conn = db();
+    insert_lesson(&conn, "l1");
+    for s in ["x", "y", "z"] {
+        retitle_lesson(&conn, "l1", s);
+    }
+    conn.execute("DELETE FROM lessons WHERE id = 'l1'", []).unwrap();
+    let tomb = tombstone(&conn, "lessons", "l1").unwrap();
+    assert_eq!(tomb, 5);
+    // Проигравшее содержимое строки против победившего удаления.
+    let loser = r#"{"id":"l1","student_name":"Иван","subject":"Math","start_at":"2026-12-24T10:00:00Z","created_at":"1","updated_at":"1"}"#;
+    let winner = r#"{"op":"delete","version":5}"#;
+    let ow = journal_overwrite_manually(&conn, "lessons", "l1", loser, winner);
+    tutor_sync::restore_loser(&conn, &ow).unwrap();
+    assert!(lesson_subject(&conn, "l1").is_some(), "строка вернулась");
+    let v: i64 = conn.query_row("SELECT version FROM lessons WHERE id = 'l1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, 6, "перерождение новее надгробия: v{} > v5", v);
+    assert!(tombstone(&conn, "lessons", "l1").is_none(), "надгробие снято перерождением");
+    // И журнал увозит именно шестую версию, а не единицу — иначе на других
+    // устройствах возврат проиграл бы тому же надгробию.
+    let vers = outbox_versions(&conn, "lessons", "l1");
+    assert!(vers.contains(&6), "журнал увозит v6, есть {vers:?}");
+}
+
+#[test]
+fn restore_delete_loser() {
+    // Review Focus 3: проигравшее — метка удаления, а не строка. Возврат
+    // обязан честно удалить, а не упасть.
+    let conn = db();
+    insert_student(&conn, "s1", "зародыш");
+    rename_student(&conn, "s1", "промежуток");
+    rename_student(&conn, "s1", "Иван");
+    let loser = r#"{"op":"delete","version":2}"#;
+    let winner = r#"{"id":"s1","name":"Иван","version":3,"created_at":"1","updated_at":"1","archived":0}"#;
+    let ow = journal_overwrite_manually(&conn, "students", "s1", loser, winner);
+    tutor_sync::restore_loser(&conn, &ow).unwrap();
+    // students защищены архивом от физического удаления в бою, но возврат —
+    // честная механика журнала: delete в обход доменных запретов, как и пишут
+    // триггеры. Здесь важно: не упали, надгробие новее победителя.
+    let tomb = tombstone(&conn, "students", "s1").expect("удаление оставило след");
+    assert_eq!(tomb, 4, "надгробие — winner+1");
+    assert!(student_name(&conn, "s1").is_none());
+}
+
+#[tokio::test]
+async fn restored_row_converges() {
+    // Возвращённая строка — обычная новая правка: доезжает до другой базы.
+    let host = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_lesson(&conn, "l1");
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    // A удаляет, удаление синхронизируется; затем на A возвращаем проигравшее
+    // восстановление против надгробия.
+    {
+        let conn = a.lock().unwrap();
+        conn.execute("DELETE FROM lessons WHERE id = 'l1'", []).unwrap();
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    {
+        let conn = a.lock().unwrap();
+        let loser = r#"{"id":"l1","student_name":"Иван","subject":"Math","start_at":"2026-12-24T10:00:00Z","created_at":"1","updated_at":"1"}"#;
+        let winner = r#"{"op":"delete","version":2}"#;
+        let ow = journal_overwrite_manually(&conn, "lessons", "l1", loser, winner);
+        tutor_sync::restore_loser(&conn, &ow).unwrap();
+    }
+    tutor_sync::sync_once(&a, &host).await.unwrap();
+    tutor_sync::sync_once(&b, &host).await.unwrap();
+    {
+        let conn = b.lock().unwrap();
+        assert!(lesson_subject(&conn, "l1").is_some(), "возврат доехал и победил надгробие на B");
+    }
+}

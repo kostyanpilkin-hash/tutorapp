@@ -676,7 +676,7 @@ fn trigger_sql(t: &tutor_core::sync_tables::SyncedTable) -> String {
          CREATE TRIGGER trg_{name}_ins AFTER INSERT ON {name}
          BEGIN
            INSERT INTO _outbox (table_name, row_id, op, version, created_at)
-           SELECT '{name}', {key_new}, 'upsert', 1, {now}
+           SELECT '{name}', {key_new}, 'upsert', NEW.version, {now}
            WHERE {suppress};
            DELETE FROM _tombstones WHERE table_name = '{name}' AND row_id = {key_new};
          END;
@@ -1139,6 +1139,32 @@ mod sync_tests {
             .query_row("SELECT value FROM _sync_meta WHERE key = 'device_id'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(id, id2, "повторный прогон не перечеканивает устройство");
+    }
+
+    #[test]
+    fn insert_with_explicit_version_journals_same_version() {
+        let conn = migrated();
+        // Восстановление проигравшей рождает строку заново с версией новее
+        // надгробия — журнал обязан увезти ИМЕННО её, а не жёсткую единицу.
+        conn.execute(
+            "INSERT INTO students (id, name, version, created_at, updated_at) VALUES ('s1', 'Иван', 7, '1', '1')",
+            [],
+        )
+        .unwrap();
+        let v: i64 = conn
+            .query_row("SELECT version FROM _outbox WHERE table_name = 'students' AND row_id = 's1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 7, "версия в журнале — версия рождения строки");
+        // Обычная вставка без явной версии — по-прежнему журналируется единицей.
+        conn.execute(
+            "INSERT INTO students (id, name, created_at, updated_at) VALUES ('s2', 'Пётр', '1', '1')",
+            [],
+        )
+        .unwrap();
+        let v: i64 = conn
+            .query_row("SELECT version FROM _outbox WHERE table_name = 'students' AND row_id = 's2'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 1);
     }
 
     #[test]

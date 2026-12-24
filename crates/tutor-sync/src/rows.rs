@@ -37,7 +37,7 @@ fn sql_to_json(v: rusqlite::types::Value) -> Value {
     }
 }
 
-fn json_to_sql(v: &Value) -> rusqlite::types::Value {
+pub fn json_to_sql(v: &Value) -> rusqlite::types::Value {
     use rusqlite::types::Value as V;
     match v {
         Value::Null => V::Null,
