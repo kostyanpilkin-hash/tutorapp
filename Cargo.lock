@@ -5063,6 +5063,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutor-sync"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tutor-core",
+ "uuid",
+]
+
+[[package]]
 name = "typed-path"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
