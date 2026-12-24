@@ -247,5 +247,23 @@ pub struct CallbackData {
 }
 
 pub fn parse_callback(data: &str) -> Option<CallbackData> {
-    serde_json::from_str(data).ok()
+    // Legacy JSON form (buttons sent before the compact encoding).
+    if data.starts_with('{') {
+        return serde_json::from_str(data).ok();
+    }
+    // Compact pipe form: `a:c|r:2|k:d|v:next` — tag before the first colon,
+    // value is the rest (may itself contain colons, e.g. lesson keys).
+    let (mut a, mut r, mut v, mut k) = (None, None, None, None);
+    for part in data.split('|') {
+        if let Some((tag, val)) = part.split_once(':') {
+            match tag {
+                "a" => a = Some(val.to_string()),
+                "r" => r = val.parse().ok(),
+                "v" => v = Some(val.to_string()),
+                "k" => k = Some(val.to_string()),
+                _ => {}
+            }
+        }
+    }
+    a.map(|a| CallbackData { a, r, v, k })
 }
