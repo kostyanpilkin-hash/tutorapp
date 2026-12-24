@@ -70,12 +70,13 @@ pub(crate) fn exception_dedupe_done(conn: &Connection) -> bool {
         .is_ok()
 }
 
-pub(crate) fn run_exception_dedupe_migration(conn: &Connection) -> Result<usize, String> {
+/// Тело разовой миграции чистки дублей — без своей транзакции, чтобы вызываться
+/// внутри чужой (в т.ч. с подавленным журналом синхронизации).
+pub(crate) fn exception_dedupe_body(conn: &Connection) -> Result<usize, String> {
     if exception_dedupe_done(conn) {
         return Ok(0);
     }
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
-    let result = (|| -> Result<usize, String> {
+    (|| -> Result<usize, String> {
         let tz = crate::occurrences::timezone(conn);
         let extra: Vec<String> = crate::domain::identity::scan_exception_slots(conn, tz)?
             .duplicates
@@ -98,17 +99,16 @@ pub(crate) fn run_exception_dedupe_migration(conn: &Connection) -> Result<usize,
         )
         .map_err(|e| e.to_string())?;
         Ok(extra.len())
-    })();
-    match result {
-        Ok(n) => {
-            conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-            Ok(n)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
+    })()
+}
+
+/// Разовая миграция чистки дублей — служебная запись: журнал синхронизации
+/// подавлен, каждое устройство чистит свою копию само и сходится без обмена.
+pub(crate) fn run_exception_dedupe_migration(conn: &Connection) -> Result<usize, String> {
+    if exception_dedupe_done(conn) {
+        return Ok(0);
     }
+    crate::sync_control::with_sync_suppressed(conn, exception_dedupe_body)
 }
 
 pub(crate) fn archive_rows(
@@ -257,14 +257,26 @@ pub fn delete_lesson_series_from_instance(
     })
 }
 
-#[tauri::command]
-pub fn restore_lesson_archive(
-    state: tauri::State<AppState>,
-    archive_id: String,
-) -> Result<(), String> {
-    state.pool.with_conn(|conn| {
-        conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
-        let result = (|| -> Result<(), String> {
+/// Upsert восстановления (Д3): INSERT OR REPLACE запрещён для синхронизируемых
+/// таблиц — он молча удаляет строку и сбрасывает версию. Конфликтная ветка
+/// upsert-а идёт через UPDATE и штатно инкрементируется триггером.
+/// Список SET строится из LESSON_COLS — руками не перечислять.
+fn restore_upsert_sql() -> String {
+    let set = LESSON_COLS
+        .split(',')
+        .map(str::trim)
+        .filter(|c| *c != "id")
+        .map(|c| format!("{c} = excluded.{c}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "INSERT INTO lessons ({LESSON_COLS}) SELECT {LESSON_COLS} FROM archived_lessons          WHERE archive_id = ?1 ON CONFLICT(id) DO UPDATE SET {set}"
+    )
+}
+
+pub(crate) fn restore_lesson_archive_tx(conn: &Connection, archive_id: &str) -> Result<(), String> {
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
+    let result = (|| -> Result<(), String> {
             let restored: Option<(String, String)> = conn
                 .query_row(
                     "SELECT id, student_name FROM archived_lessons WHERE archive_id = ?1 ORDER BY (recurrence_parent_id IS NULL OR recurrence_parent_id = '') DESC LIMIT 1",
@@ -272,10 +284,7 @@ pub fn restore_lesson_archive(
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .ok();
-            conn.execute(
-                &format!("INSERT OR REPLACE INTO lessons ({LESSON_COLS}) SELECT {LESSON_COLS} FROM archived_lessons WHERE archive_id = ?1"),
-                params![archive_id],
-            )
+            conn.execute(&restore_upsert_sql(), params![archive_id])
             .map_err(|e| e.to_string())?;
             if let Some((lid, lname)) = &restored {
                 log_activity(conn, "lesson", "restored", Some(lid), Some(lname), None, None, None, None);
@@ -302,16 +311,83 @@ pub fn restore_lesson_archive(
                 .map_err(|e| e.to_string())?;
             Ok(())
         })();
-        match result {
-            Ok(v) => {
-                conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK");
-                Err(e)
-            }
+    match result {
+        Ok(v) => {
+            conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
+            Ok(v)
         }
-    })
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
 }
 
+#[tauri::command]
+pub fn restore_lesson_archive(
+    state: tauri::State<AppState>,
+    archive_id: String,
+) -> Result<(), String> {
+    state.pool.with_conn(|conn| restore_lesson_archive_tx(conn, &archive_id))
+}
+
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        crate::db::migrations::run(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn restore_upsert_keeps_version() {
+        let conn = test_conn();
+        // Живое занятие, правленное дважды: версия 3.
+        conn.execute_batch(
+            "INSERT INTO lessons (id, student_name, start_at, created_at, updated_at)
+             VALUES ('l1', 'Иван', '2026-12-24T10:00:00Z', '1', '1');
+             UPDATE lessons SET student_name = 'Пётр' WHERE id = 'l1';
+             UPDATE lessons SET student_name = 'Иван' WHERE id = 'l1';",
+        )
+        .unwrap();
+        let v: i64 = conn.query_row("SELECT version FROM lessons WHERE id = 'l1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 3);
+        // Архивная копия того же занятия — живое при этом НЕ удалено (восстановление поверх).
+        conn.execute_batch(
+            "INSERT INTO lesson_archive (id, action, created_at) VALUES ('a1', 'test', '1');
+             INSERT INTO archived_lessons (archive_id, id, student_name, subject, start_at, duration_minutes, cost, currency, link, notes, status, payment_status, recurrence_rule, recurrence_parent_id, recurrence_instance_date, color, created_at, updated_at, materials, materials_link)
+             SELECT 'a1', id, student_name, subject, start_at, duration_minutes, cost, currency, link, notes, status, payment_status, recurrence_rule, recurrence_parent_id, recurrence_instance_date, color, created_at, updated_at, materials, materials_link
+             FROM lessons WHERE id = 'l1';",
+        )
+        .unwrap();
+        let before: i64 = conn.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap();
+        restore_lesson_archive_tx(&conn, "a1").unwrap();
+        let v: i64 = conn.query_row("SELECT version FROM lessons WHERE id = 'l1'", [], |r| r.get(0)).unwrap();
+        assert!(v > 1, "восстановление поверх существующей строки не сбрасывает версию, version={v}");
+        // В журнале — upsert восстановления и delete архивных строк.
+        let mut st = conn.prepare("SELECT table_name, op FROM _outbox ORDER BY seq").unwrap();
+        let rows: Vec<(String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .skip(before as usize)
+            .collect();
+        assert!(
+            rows.iter().any(|(t, op)| t == "lessons" && op == "upsert"),
+            "восстановление журналируется upsert-ом: {rows:?}"
+        );
+        assert!(
+            rows.iter().any(|(t, op)| t == "archived_lessons" && op == "delete"),
+            "уборка архивных строк журналируется delete-ами: {rows:?}"
+        );
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM archived_lessons WHERE archive_id = 'a1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0, "архивные строки убраны — поведение не изменилось");
+    }
+}

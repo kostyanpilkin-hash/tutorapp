@@ -62,6 +62,19 @@ fn exception_dedupe(conn: &Connection, path: &Path) {
     }
 }
 
+/// Стартовая чистка просроченных снузов — служебное удаление, журнал подавлен:
+/// снуз сам истёк, его исчезновение не чья-то правка, а течение времени.
+fn cleanup_expired_snoozes(conn: &Connection) -> Result<(), String> {
+    crate::sync_control::with_sync_suppressed(conn, |c| {
+        c.execute(
+            "DELETE FROM reminder_snoozes WHERE snooze_until < ?1",
+            params![(Utc::now() - Duration::days(1)).to_rfc3339()],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    })
+}
+
 pub fn init_db() -> Result<AppState, String> {
     let path = db_path();
     let existed = path.exists();
@@ -91,11 +104,7 @@ pub fn init_db() -> Result<AppState, String> {
         }
         Err(e) => eprintln!("Exception slot scan failed: {e}"),
     }
-    conn.execute(
-        "DELETE FROM reminder_snoozes WHERE snooze_until < ?1",
-        params![(Utc::now() - Duration::days(1)).to_rfc3339()],
-    )
-    .map_err(|e| e.to_string())?;
+    cleanup_expired_snoozes(&conn)?;
 
     let pool = DbPool {
         conn: Mutex::new(conn),
@@ -194,4 +203,44 @@ mod tests {
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    fn outbox_count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn snooze_cleanup_writes_no_journal() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        migrations::run(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO lessons (id, student_name, start_at, created_at, updated_at)
+             VALUES ('l1', 'X', '2026-12-24T10:00:00Z', '1', '1');
+             INSERT INTO reminder_snoozes (lesson_id, instance_start, minutes_before, snooze_until)
+             VALUES ('l1', '2026-12-24T10:00:00Z', 15, '2020-01-01T00:00:00Z'),
+                    ('l1', '2026-12-25T10:00:00Z', 15, '2999-01-01T00:00:00Z');",
+        )
+        .unwrap();
+        let before = outbox_count(&conn);
+        cleanup_expired_snoozes(&conn).unwrap();
+        assert_eq!(outbox_count(&conn), before, "стартовая чистка снузов журнала не касается");
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM reminder_snoozes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 1, "просроченный снуз убран, свежий остался — поведение не изменилось");
+    }
+
+    #[test]
+    fn dedupe_writes_no_journal() {
+        let dir = tmp();
+        let (path, conn) = fixture(&dir);
+        let before = outbox_count(&conn);
+        exception_dedupe(&conn, &path);
+        assert_eq!(outbox_count(&conn), before, "разовая миграция чистки дублей журнала не касается");
+        assert!(!has(&path, "extra"), "дубль реально заархивирован — поведение не изменилось");
+        assert!(has(&path, "keep"));
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
+

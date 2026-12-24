@@ -21,7 +21,9 @@ static RUN: AtomicU64 = AtomicU64::new(0);
 
 pub fn open_db() -> Result<Connection, String> {
     let conn = Connection::open(db::db_path()).map_err(|e| e.to_string())?;
-    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;")
+    // foreign_keys обязателен: каскадные удаления журналируются построчно,
+    // и соединение без каскадов расходится с остальными писателями (находка аудита Д4).
+    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")
         .map_err(|e| e.to_string())?;
     Ok(conn)
 }
