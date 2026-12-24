@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tutor-core = { path = "../crates/tutor-core" }
+tutor-sync = { path = "../crates/tutor-sync" }
 tutor-bot = { path = "../crates/tutor-bot" }
 tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-opener = "2"

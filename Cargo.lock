@@ -5034,6 +5034,7 @@ dependencies = [
  "ts-rs",
  "tutor-bot",
  "tutor-core",
+ "tutor-sync",
  "uuid",
  "validator",
  "window-vibrancy 0.6.0",
