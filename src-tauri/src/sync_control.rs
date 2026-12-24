@@ -9,25 +9,7 @@ pub fn with_sync_suppressed<T>(
     conn: &Connection,
     f: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<T, String> {
-    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
-    let result = (|| {
-        conn.execute("INSERT INTO _sync_control (key, value) VALUES ('suppress', '1')", [])
-            .map_err(|e| e.to_string())?;
-        let v = f(conn)?;
-        conn.execute("DELETE FROM _sync_control WHERE key = 'suppress'", [])
-            .map_err(|e| e.to_string())?;
-        Ok(v)
-    })();
-    match result {
-        Ok(v) => {
-            conn.execute_batch("COMMIT").map_err(|e| e.to_string())?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    tutor_sync::with_suppressed(conn, f)
 }
 
 #[cfg(test)]
