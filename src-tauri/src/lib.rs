@@ -8,6 +8,7 @@ mod occurrences;
 mod recurrence;
 mod scheduler;
 pub mod sync_tables;
+mod sync_control;
 mod telegram;
 #[cfg(windows)]
 mod windows_toast;
