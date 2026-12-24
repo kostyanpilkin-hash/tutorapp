@@ -267,3 +267,23 @@ pub fn parse_callback(data: &str) -> Option<CallbackData> {
     }
     a.map(|a| CallbackData { a, r, v, k })
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compact_cb_roundtrip() {
+        // Legacy JSON still parses.
+        let cb = super::parse_callback(r#"{"a":"c","r":2,"k":"d"}"#).unwrap();
+        assert_eq!(cb.a, "c");
+        assert_eq!(cb.r, Some(2));
+        assert_eq!(cb.k.as_deref(), Some("d"));
+        // Compact pipe form parses identically; values may contain colons.
+        let cb = super::parse_callback("a:c|r:2|k:d|v:12:30").unwrap();
+        assert_eq!(cb.a, "c");
+        assert_eq!(cb.r, Some(2));
+        assert_eq!(cb.k.as_deref(), Some("d"));
+        assert_eq!(cb.v.as_deref(), Some("12:30"));
+        // Garbage is not a callback.
+        assert!(super::parse_callback("noop").is_none());
+    }
+}
