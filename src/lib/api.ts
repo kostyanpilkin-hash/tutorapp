@@ -37,6 +37,31 @@ async function call<T>(fn: () => Promise<T>, opts?: { silent?: boolean }): Promi
   }
 }
 
+export interface SyncStatus {
+  enabled: boolean;
+  host_url: string | null;
+  last_sync_at: string | null;
+  last_sync_error: string | null;
+  unseen_overwrites: number;
+  device_id: string;
+}
+
+export interface SyncReport {
+  pushed: number;
+  pulled: number;
+  has_more: boolean;
+}
+
+export interface OverwriteEntry {
+  id: string;
+  table_name: string;
+  row_id: string;
+  loser_json: string;
+  winner_json: string;
+  created_at: string;
+  seen: boolean;
+}
+
 export const api = {
   getLessons: (from: string, to: string) =>
     call(() => invoke<Lesson[]>("get_lessons", { from, to })),
@@ -97,6 +122,14 @@ export const api = {
     await call(() => invoke<void>("set_setting", { key, value }));
     await queryClient.invalidateQueries({ queryKey: keys.settings() });
   },
+
+  syncStatus: () => call(() => invoke<SyncStatus>("sync_status")),
+  setSyncHost: (url: string) => call(() => invoke<void>("set_sync_host", { url })),
+  disableSync: () => call(() => invoke<void>("disable_sync")),
+  syncNow: () => call(() => invoke<SyncReport>("sync_now")),
+  listOverwrites: () => call(() => invoke<OverwriteEntry[]>("list_overwrites")),
+  restoreOverwrite: (id: string) => call(() => invoke<void>("restore_overwrite", { id })),
+  markOverwritesSeen: () => call(() => invoke<void>("mark_overwrites_seen")),
 
   snoozeReminder: (
     lessonId: string,

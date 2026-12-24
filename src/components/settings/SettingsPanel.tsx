@@ -30,6 +30,7 @@ import { loadMessageTemplates, saveMessageTemplates } from "@/lib/messageTemplat
 import { useToastStore } from "@/stores/toastStore";
 import { useUpdateStore } from "@/stores/updateStore";
 import { cn } from "@/lib/utils";
+import { SyncSettings } from "@/components/settings/SyncSettings";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -171,6 +172,7 @@ export function SettingsPanel() {
 
   const [autostart, setAutostart] = useState(false);
   const [hwWrapup, setHwWrapup] = useState(true);
+  const [cloudUi, setCloudUi] = useState(false);
   const [durationDraft, setDurationDraft] = useState(String(defaultDuration));
   const [reminder1, setReminder1] = useState(String(defaultReminders[0] ?? 15));
   const [reminder2, setReminder2] = useState(
@@ -185,6 +187,7 @@ export function SettingsPanel() {
   useEffect(() => {
     void api.getSettings().then((settings) => {
       setHwWrapup(settings.hw_wrapup_enabled !== "0");
+      setCloudUi(settings.cloud_ui === "1");
       if (settings.payrem_time) setPayremTime(settings.payrem_time);
     }).catch(() => {});
   }, []);
@@ -820,6 +823,8 @@ export function SettingsPanel() {
           </div>
         </div>
       </div>
+
+      {cloudUi && <SyncSettings />}
     </>
   );
 
