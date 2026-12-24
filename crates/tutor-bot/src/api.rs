@@ -48,6 +48,54 @@ struct Resp<T> {
     description: Option<String>,
 }
 
+/// Compact callback encoding: JSON `{"a":"c","r":2,"k":"d"}` becomes
+/// `a:c|r:2|k:d`. Rich messages measure callback data against the 64-byte
+/// limit by the HTML-escaped attribute length, where each `&quot;` costs 6
+/// bytes — quoteless pipe format fits with headroom. Decoding is symmetric
+/// in the host (`parse_callback`), which also accepts legacy JSON.
+fn compact_cb(data: &str) -> String {
+    let Ok(v) = serde_json::from_str::<Value>(data) else {
+        return data.to_string();
+    };
+    let mut parts = Vec::new();
+    if let Some(a) = v["a"].as_str() {
+        parts.push(format!("a:{a}"));
+    }
+    if let Some(r) = v["r"].as_i64() {
+        parts.push(format!("r:{r}"));
+    }
+    if let Some(k) = v["k"].as_str() {
+        parts.push(format!("k:{k}"));
+    }
+    let vv = v["v"].as_str().map(String::from).or_else(|| v["v"].as_i64().map(|n| n.to_string()));
+    if let Some(vv) = vv {
+        parts.push(format!("v:{vv}"));
+    }
+    if parts.is_empty() {
+        data.to_string()
+    } else {
+        parts.join("|")
+    }
+}
+
+/// Re-encodes every callback_data in an inline keyboard in place.
+fn rewrite_keyboard(m: &mut Value) {
+    let Some(rows) = m["inline_keyboard"].as_array_mut() else {
+        return;
+    };
+    for row in rows.iter_mut() {
+        let Some(btns) = row.as_array_mut() else { continue };
+        for b in btns.iter_mut() {
+            if let Some(data) = b["callback_data"].as_str() {
+                let new = compact_cb(data);
+                if new != data {
+                    b["callback_data"] = serde_json::json!(new);
+                }
+            }
+        }
+    }
+}
+
 impl Bot {
     pub fn new(token: &str) -> Self {
         Self {
@@ -87,6 +135,10 @@ impl Bot {
 
     /// Sends HTML-formatted text. `reply_markup` may be a reply keyboard or inline keyboard.
     pub async fn send(&self, chat_id: i64, text: &str, reply_markup: Option<Value>, silent: bool) -> Result<Message, String> {
+        let mut reply_markup = reply_markup;
+        if let Some(m) = reply_markup.as_mut() {
+            rewrite_keyboard(m);
+        }
         // Rich-попытка: кнопки внутри пузыря, цветные. Откат на классику
         // при любой ошибке (старый сервер запоминается флагом).
         if let Some(m) = reply_markup.as_ref() {
@@ -124,6 +176,10 @@ impl Bot {
     }
 
     pub async fn edit_text(&self, chat_id: i64, message_id: i64, text: &str, reply_markup: Option<Value>) -> Result<Value, String> {
+        let mut reply_markup = reply_markup;
+        if let Some(m) = reply_markup.as_mut() {
+            rewrite_keyboard(m);
+        }
         let mut body = json!({
             "chat_id": chat_id,
             "message_id": message_id,
@@ -158,6 +214,10 @@ impl Bot {
     }
 
     pub async fn edit_markup(&self, chat_id: i64, message_id: i64, reply_markup: Option<Value>) -> Result<Value, String> {
+        let mut reply_markup = reply_markup;
+        if let Some(m) = reply_markup.as_mut() {
+            rewrite_keyboard(m);
+        }
         let mut body = json!({ "chat_id": chat_id, "message_id": message_id });
         body["reply_markup"] = reply_markup.unwrap_or_else(|| json!({ "inline_keyboard": [] }));
         self.call("editMessageReplyMarkup", body).await
