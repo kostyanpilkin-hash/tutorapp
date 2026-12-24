@@ -13,5 +13,5 @@ pub use apply::{apply_change, ApplyOutcome, Change, Op};
 pub use client::{next_delay, sync_once, SyncReport};
 pub use host::{create_schema as create_host_schema, host_epoch, pull_entries, push_entries, StoredChange};
 pub use host_web::{host_router, SharedHostDb};
-pub use queue::{apply_batch, collect_outbox, mark_pushed, with_suppressed};
-pub use rows::{canonical, normalized, row_json, same_content, write_row};
+pub use queue::{apply_batch, collect_outbox, enqueue_existing, mark_pushed, with_suppressed};
+pub use rows::{canonical, live_row_ids, normalized, row_json, same_content, write_row};

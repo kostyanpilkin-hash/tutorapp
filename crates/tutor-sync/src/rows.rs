@@ -74,6 +74,36 @@ pub fn row_json(conn: &Connection, table: &str, row_id: &str) -> Result<Option<V
     Ok(Some(Value::Object(map)))
 }
 
+/// Перечень ключей всех живых строк таблицы в формате журнала (pk-значения
+/// склеены char(31), NULL — пустая строка — ровно как в триггерах).
+pub fn live_row_ids(conn: &Connection, table: &str) -> Result<Vec<String>, rusqlite::Error> {
+    let pk = pk_columns(conn, table)?;
+    if pk.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!("SELECT {} FROM {table}", pk.join(", "));
+    let mut st = conn.prepare(&sql)?;
+    let rows = st.query_map([], |r| {
+        let mut parts = Vec::new();
+        for i in 0..pk.len() {
+            let v = r.get::<_, rusqlite::types::Value>(i)?;
+            parts.push(match v {
+                rusqlite::types::Value::Null => String::new(),
+                rusqlite::types::Value::Integer(n) => n.to_string(),
+                rusqlite::types::Value::Real(f) => f.to_string(),
+                rusqlite::types::Value::Text(s) => s,
+                rusqlite::types::Value::Blob(b) => b.iter().map(|x| format!("{x:02x}")).collect::<String>(),
+            });
+        }
+        Ok(parts.join("\u{1f}"))
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
 fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, rusqlite::Error> {
     let mut st = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
     let rows = st.query_map([table], |r| r.get::<_, String>(0))?;

@@ -452,3 +452,98 @@ async fn first_sync_of_history_db_is_clean() {
     let n: i64 = conn.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 0, "очередь убрана после подтверждения");
 }
+
+#[tokio::test]
+async fn host_wipe_triggers_reconcile_and_converges() {
+    // Старая семья: s1 синхронизирован на оба устройства.
+    let host1 = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_student(&conn, "s1", "Иван");
+    }
+    tutor_sync::sync_once(&a, &host1).await.unwrap();
+    tutor_sync::sync_once(&b, &host1).await.unwrap();
+    // Хост умирает. A создаёт s2 — запись в очереди, уехать не успевает.
+    {
+        insert_student(&a.lock().unwrap(), "s2", "Пётр");
+    }
+    // Хост пересоздан: новая пустая лента, новая эпоха.
+    let host2 = spawn_host().await;
+    assert_ne!(host1, host2);
+    for _ in 0..3 {
+        tutor_sync::sync_once(&a, &host2).await.unwrap();
+        tutor_sync::sync_once(&b, &host2).await.unwrap();
+    }
+    for (label, m) in [("A", &a), ("B", &b)] {
+        let conn = m.lock().unwrap();
+        assert_eq!(student_name(&conn, "s1").as_deref(), Some("Иван"), "s1 пережил смену семьи на {label}");
+        assert_eq!(student_name(&conn, "s2").as_deref(), Some("Пётр"), "s2 доехал на {label}");
+    }
+    // Эпоха новой семьи записана на обоих.
+    let conn = a.lock().unwrap();
+    let epoch_a = tutor_sync::client::meta_get(&conn, "sync_epoch").unwrap_or_default();
+    assert!(!epoch_a.is_empty());
+}
+
+#[tokio::test]
+async fn reconcile_sweep_resends_rows_missing_from_stream() {
+    // Локальная строка, вообще не представленная в новой ленте,
+    // досылается сверкой — и доезжает до другого устройства.
+    let host1 = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_student(&conn, "s1", "Иван");
+    }
+    tutor_sync::sync_once(&a, &host1).await.unwrap();
+    tutor_sync::sync_once(&b, &host1).await.unwrap();
+    // B создаёт своего ученика до конца не синхронизируясь, хост умирает.
+    {
+        insert_student(&b.lock().unwrap(), "s-b", "Мария");
+    }
+    let host2 = spawn_host().await;
+    // Первый раунд: оба перечитывают с нуля; второй — досланное сверкой едет.
+    for _ in 0..3 {
+        tutor_sync::sync_once(&b, &host2).await.unwrap();
+        tutor_sync::sync_once(&a, &host2).await.unwrap();
+    }
+    let conn = a.lock().unwrap();
+    assert_eq!(student_name(&conn, "s-b").as_deref(), Some("Мария"), "строка B дослана сверкой и доехала до A");
+}
+
+#[tokio::test]
+async fn reconcile_does_not_resurrect_tombstoned() {
+    // Удаление НЕ успевает уехать до гибели хоста: в новой семье запись об
+    // удалении приезжает из очереди A, а сверка на B переотправляет живую
+    // строку — встреча разрешается по версиям: удаление новее, строка не
+    // воскресает ни на одном устройстве.
+    let host1 = spawn_host().await;
+    let a = mutex_db();
+    let b = mutex_db();
+    {
+        let conn = a.lock().unwrap();
+        insert_lesson(&conn, "l1");
+    }
+    tutor_sync::sync_once(&a, &host1).await.unwrap();
+    tutor_sync::sync_once(&b, &host1).await.unwrap();
+    // A правит и удаляет — записи копятся в очереди, хост уже умер.
+    {
+        let conn = a.lock().unwrap();
+        for s in ["x", "y", "z"] {
+            retitle_lesson(&conn, "l1", s);
+        }
+        conn.execute("DELETE FROM lessons WHERE id = 'l1'", []).unwrap();
+    }
+    let host2 = spawn_host().await;
+    for _ in 0..4 {
+        tutor_sync::sync_once(&a, &host2).await.unwrap();
+        tutor_sync::sync_once(&b, &host2).await.unwrap();
+    }
+    for (label, m) in [("A", &a), ("B", &b)] {
+        let conn = m.lock().unwrap();
+        assert!(lesson_subject(&conn, "l1").is_none(), "зомби не воскрес на {label}");
+    }
+}
