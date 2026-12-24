@@ -7,11 +7,13 @@ using System.Runtime.InteropServices;
 public class Win32 {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
     public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 "@
 $proc = Get-Process | Where-Object { $_.MainWindowTitle -like '*ПЕСОЧНИЦА*' } | Select-Object -First 1
 if (-not $proc) { Write-Error 'окно песочницы не найдено'; exit 1 }
+[Win32]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
 [Win32]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
 Start-Sleep -Milliseconds 400
 $rect = New-Object Win32+RECT
