@@ -61,6 +61,7 @@ const ok = await scenario('S4: хост выключен на «день»', asy
   const day = new Date(Date.now() + 14 * 86400_000);
   day.setUTCHours(15, 0, 0, 0);
   const iso = (plusHours) => new Date(day.getTime() + plusHours * 3600_000).toISOString();
+  const dateOnly = (plusHours) => iso(plusHours).slice(0, 10);
 
   // ход 1-2: ученики на разных сторонах
   const sA = await invoke(a.cdpPort, 'create_student', { input: studentInput('Автономка-Алла') });
@@ -112,21 +113,21 @@ const ok = await scenario('S4: хост выключен на «день»', asy
 
   // ход 11-12: домашка на двух сторонах
   const hwA = await invoke(a.cdpPort, 'homework_create', {
-    input: { studentId: sA.id, text: 'параграф 5, задачи 1-10', dueAt: iso(48), lessonKey: null },
+    input: { studentId: sA.id, text: 'параграф 5, задачи 1-10', dueAt: dateOnly(48), lessonKey: null },
   });
   created.homework.push(hwA.id);
   const hwB = await invoke(b.cdpPort, 'homework_create', {
-    input: { studentId: sB.id, text: 'повторить формулы', dueAt: iso(50), lessonKey: null },
+    input: { studentId: sB.id, text: 'повторить формулы', dueAt: dateOnly(50), lessonKey: null },
   });
   created.homework.push(hwB.id);
 
   // ход 13-14: отзывы на выполненные занятия
   const rvA = await invoke(a.cdpPort, 'review_upsert', {
-    input: { lessonId: lA.id, lessonDate: lA.start_at || iso(0), studentId: sA.id, mood: 'good', phrase: null, text: 'хорошо поработали', visibleToStudent: false },
+    input: { lessonId: lA.id, lessonDate: dateOnly(0), studentId: sA.id, mood: 'fire', phrase: null, text: 'хорошо поработали', visibleToStudent: false },
   });
   if (rvA?.id) created.reviews.push(rvA.id);
   const rvB = await invoke(b.cdpPort, 'review_upsert', {
-    input: { lessonId: lB.id, lessonDate: lB.start_at || iso(2), studentId: sB.id, mood: 'ok', phrase: null, text: 'нормально', visibleToStudent: false },
+    input: { lessonId: lB.id, lessonDate: dateOnly(2), studentId: sB.id, mood: 'ok', phrase: null, text: 'нормально', visibleToStudent: false },
   });
   if (rvB?.id) created.reviews.push(rvB.id);
 
@@ -138,9 +139,9 @@ const ok = await scenario('S4: хост выключен на «день»', asy
 
   // ход 17-18: правка домашки, галочка выполнения
   await invoke(a.cdpPort, 'homework_update', {
-    id: hwA.id, input: { studentId: sA.id, text: 'параграф 5, задачи 1-12', dueAt: iso(48), lessonKey: null },
+    id: hwA.id, text: 'параграф 5, задачи 1-12', dueAt: dateOnly(48),
   });
-  await invoke(b.cdpPort, 'homework_check', { id: hwB.id });
+  await invoke(b.cdpPort, 'homework_check', { id: hwB.id, result: 'done', decision: 'close', dueAt: null });
 
   // ход 19-20: ещё по занятию в самом конце «дня»
   const lateA = await invoke(a.cdpPort, 'create_lesson', { input: lessonInput(shared.id, iso(10)) });
