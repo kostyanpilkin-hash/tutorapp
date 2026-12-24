@@ -320,6 +320,10 @@ pub fn run(conn: &Connection) -> Result<(), String> {
         [],
     );
 
+    // Последней — миграция синхронизации: миграции данных выше остаются
+    // нежурналированными естественно (триггеров ещё не было).
+    migrate_sync(conn)?;
+
     Ok(())
 }
 
@@ -628,4 +632,401 @@ fn migrate_v4_parent_fields(conn: &Connection) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+// --- T2.1: версии строк и журнал исходящих изменений -------------------------
+//
+// Механика зафиксирована решениями эксперимента (docs/cloud/20): ins-триггер
+// не содержит вложенных UPDATE (кросс-триггеры срабатывают даже при
+// recursive_triggers=OFF), инкремент версии живёт только в upd-триггере,
+// подавление — контрольная строка в _sync_control в рамках транзакции.
+
+/// Ключ строки: pk-значения в порядке колонок, склеенные char(31) — см. Д6.
+fn key_expr(t: &tutor_core::sync_tables::SyncedTable, prefix: Option<&str>) -> String {
+    t.pk.iter()
+        .map(|c| match prefix {
+            Some(p) => format!("COALESCE({p}.{c},'')"),
+            None => format!("COALESCE({c},'')"),
+        })
+        .collect::<Vec<_>>()
+        .join(" || char(31) || ")
+}
+
+/// NULL-безопасное равенство pk для вложенного bump (схема архивных NULL допускает).
+fn pk_where(t: &tutor_core::sync_tables::SyncedTable) -> String {
+    t.pk.iter()
+        .map(|c| format!("{c} IS NEW.{c}"))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+fn trigger_sql(t: &tutor_core::sync_tables::SyncedTable) -> String {
+    let name = t.name;
+    let key_new = key_expr(t, Some("NEW"));
+    let key_old = key_expr(t, Some("OLD"));
+    let pkwhere = pk_where(t);
+    let suppress = "NOT EXISTS (SELECT 1 FROM _sync_control WHERE key='suppress' AND value='1')";
+    let now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+    format!(
+        "DROP TRIGGER IF EXISTS trg_{name}_ins;
+         CREATE TRIGGER trg_{name}_ins AFTER INSERT ON {name}
+         WHEN {suppress}
+         BEGIN
+           INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+           VALUES ('{name}', {key_new}, 'upsert', 1, {now});
+         END;
+         DROP TRIGGER IF EXISTS trg_{name}_upd;
+         CREATE TRIGGER trg_{name}_upd AFTER UPDATE ON {name}
+         WHEN {suppress}
+         BEGIN
+           UPDATE {name} SET version = version + 1 WHERE {pkwhere};
+           INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+           VALUES ('{name}', {key_new}, 'upsert', NEW.version + 1, {now});
+         END;
+         DROP TRIGGER IF EXISTS trg_{name}_del;
+         CREATE TRIGGER trg_{name}_del AFTER DELETE ON {name}
+         WHEN {suppress}
+         BEGIN
+           INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+           VALUES ('{name}', {key_old}, 'delete', OLD.version + 1, {now});
+         END;"
+    )
+}
+
+/// Одноразовый посев очереди для строк, существовавших до миграции (Р4):
+/// первый обмен увозит полное состояние. Под флагом outbox_seeded — повтор
+/// ничего не добавляет.
+fn seed_outbox_if_needed(conn: &Connection) -> Result<(), String> {
+    let seeded = conn
+        .query_row("SELECT value FROM _sync_meta WHERE key = 'outbox_seeded'", [], |r| r.get::<_, String>(0))
+        .is_ok();
+    if seeded {
+        return Ok(());
+    }
+    for t in tutor_core::sync_tables::SYNCED_TABLES {
+        conn.execute(
+            &format!(
+                "INSERT INTO _outbox (table_name, row_id, op, version, created_at)
+                 SELECT '{}', {}, 'upsert', version, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM {}",
+                t.name,
+                key_expr(t, None),
+                t.name
+            ),
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    conn.execute("INSERT INTO _sync_meta (key, value) VALUES ('outbox_seeded', '1')", [])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn migrate_sync(conn: &Connection) -> Result<(), String> {
+    use tutor_core::sync_tables::SYNCED_TABLES;
+    for t in SYNCED_TABLES {
+        // Повторный запуск: ошибка «column already exists» игнорируется — стиль проекта.
+        let _ = conn.execute(
+            &format!("ALTER TABLE {} ADD COLUMN version INTEGER NOT NULL DEFAULT 1", t.name),
+            [],
+        );
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS _outbox (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            table_name TEXT NOT NULL,
+            row_id TEXT NOT NULL,
+            op TEXT NOT NULL CHECK (op IN ('upsert','delete')),
+            version INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_outbox_row ON _outbox(table_name, row_id);
+        CREATE TABLE IF NOT EXISTS _sync_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS _sync_control (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );",
+    )
+    .map_err(|e| e.to_string())?;
+    // Триггеры пересоздаются при каждом старте: апгрейд приложения подхватывает
+    // исправления формы без отдельных миграций.
+    for t in SYNCED_TABLES {
+        conn.execute_batch(&trigger_sql(t)).map_err(|e| e.to_string())?;
+    }
+    seed_outbox_if_needed(conn)?;
+    Ok(())
+}
+
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    fn migrated() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        run(&conn).unwrap();
+        conn
+    }
+
+    /// table_name, row_id, op, version — в порядке очереди.
+    fn outbox(conn: &Connection) -> Vec<(String, String, String, i64)> {
+        let mut stmt = conn
+            .prepare("SELECT table_name, row_id, op, version FROM _outbox ORDER BY seq")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    /// Журнал только по одной таблице: посев захватывает системный шаблон
+    /// payment_templates, поэтому считать надо построчно по своей таблице.
+    fn outbox_for(conn: &Connection, table: &str) -> Vec<(String, String, String, i64)> {
+        outbox(conn).into_iter().filter(|r| r.0 == table).collect()
+    }
+
+    fn insert_student(conn: &Connection, id: &str) {
+        conn.execute(
+            "INSERT INTO students (id, name, created_at, updated_at) VALUES (?1, 'Иван', '1', '1')",
+            [id],
+        )
+        .unwrap();
+    }
+
+    fn insert_lesson(conn: &Connection, id: &str, parent: Option<&str>) {
+        conn.execute(
+            "INSERT INTO lessons (id, student_name, start_at, recurrence_parent_id, created_at, updated_at)
+             VALUES (?1, 'Иван', '2026-12-24T10:00:00Z', ?2, '1', '1')",
+            params![id, parent],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn triggers_exist_for_every_synced_table() {
+        let conn = migrated();
+        for t in tutor_core::sync_tables::SYNCED_TABLES {
+            for suffix in ["ins", "upd", "del"] {
+                let name = format!("trg_{}_{}", t.name, suffix);
+                let exists = conn
+                    .query_row(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1",
+                        [&name],
+                        |_| Ok(()),
+                    )
+                    .is_ok();
+                assert!(exists, "missing trigger {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn insert_writes_one_outbox_row() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        let rows = outbox_for(&conn, "students");
+        assert_eq!(rows.len(), 1, "ровно одна запись, не две — страховка кросс-триггерной ловушки");
+        assert_eq!(rows[0], ("students".into(), "s1".into(), "upsert".into(), 1));
+    }
+
+    #[test]
+    fn update_bumps_version() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        conn.execute("UPDATE students SET name = 'Пётр' WHERE id = 's1'", []).unwrap();
+        let v: i64 = conn.query_row("SELECT version FROM students WHERE id = 's1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 2);
+        conn.execute("UPDATE students SET name = 'Мария' WHERE id = 's1'", []).unwrap();
+        let v: i64 = conn.query_row("SELECT version FROM students WHERE id = 's1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 3);
+        let rows = outbox_for(&conn, "students");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1].3, 2);
+        assert_eq!(rows[2].3, 3);
+        assert!(rows.iter().all(|r| r.2 == "upsert"));
+    }
+
+    #[test]
+    fn soft_delete_is_upsert() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        conn.execute(
+            "INSERT INTO homework (id, student_id, text, assigned_at, created_at, updated_at)
+             VALUES ('h1', 's1', 'параграф 5', '1', '1', '1')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE homework SET deleted_at = '2', updated_at = '2' WHERE id = 'h1'", []).unwrap();
+        let rows = outbox(&conn);
+        let hw: Vec<_> = rows.iter().filter(|r| r.0 == "homework").collect();
+        assert_eq!(hw.len(), 2);
+        assert_eq!(hw[1].2, "upsert", "мягкое удаление — это UPDATE, в журнале upsert");
+        assert_eq!(hw[1].3, 2);
+    }
+
+    #[test]
+    fn hard_delete_writes_delete() {
+        let conn = migrated();
+        insert_lesson(&conn, "l1", None);
+        conn.execute("DELETE FROM lessons WHERE id = 'l1'", []).unwrap();
+        let rows = outbox(&conn);
+        let del: Vec<_> = rows.iter().filter(|r| r.2 == "delete").collect();
+        assert_eq!(del.len(), 1);
+        assert_eq!(del[0].0, "lessons");
+        assert_eq!(del[0].1, "l1");
+        assert_eq!(del[0].3, 2, "удаление новее последней версии строки (1+1)");
+    }
+
+    #[test]
+    fn cascade_children_each_journaled() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        insert_lesson(&conn, "parent", None);
+        insert_lesson(&conn, "child1", Some("parent"));
+        insert_lesson(&conn, "child2", Some("parent"));
+        for lid in ["parent", "child1", "child2"] {
+            conn.execute(
+                "INSERT INTO lesson_students (lesson_id, student_id) VALUES (?1, 's1')",
+                [lid],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO reminders (id, lesson_id, minutes_before) VALUES (?1, ?2, 15)",
+                params![format!("r-{lid}"), lid],
+            )
+            .unwrap();
+        }
+        let before = outbox(&conn).len();
+        // Чистый каскад: удаляем только родителя, детей снимает FK.
+        conn.execute("DELETE FROM lessons WHERE id = 'parent'", []).unwrap();
+        let rows = outbox(&conn);
+        let new = &rows[before..];
+        let del_ids: Vec<_> = new.iter().filter(|r| r.2 == "delete").map(|r| (r.0.clone(), r.1.clone())).collect();
+        for expected in [
+            ("lessons".to_string(), "parent".to_string()),
+            ("lessons".to_string(), "child1".to_string()),
+            ("lessons".to_string(), "child2".to_string()),
+        ] {
+            assert!(del_ids.contains(&expected), "нет delete для {expected:?}");
+        }
+        for lid in ["parent", "child1", "child2"] {
+            let key = format!("{lid}\u{1f}s1");
+            assert!(
+                del_ids.contains(&("lesson_students".to_string(), key.clone())),
+                "нет delete для lesson_students {key}"
+            );
+            assert!(
+                del_ids.iter().any(|(t, k)| t == "reminders" && k == &format!("r-{lid}")),
+                "нет delete для reminders r-{lid}"
+            );
+        }
+    }
+
+    #[test]
+    fn composite_key_format() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        insert_lesson(&conn, "l1", None);
+        conn.execute("INSERT INTO lesson_students (lesson_id, student_id) VALUES ('l1', 's1')", []).unwrap();
+        let rows = outbox(&conn);
+        let ls = rows.iter().find(|r| r.0 == "lesson_students").expect("запись lesson_students");
+        assert_eq!(ls.1, "l1\u{1f}s1", "ключ склеен unit separator в порядке pk-колонок");
+    }
+
+    #[test]
+    fn upsert_conflict_single_entry() {
+        let conn = migrated();
+        insert_lesson(&conn, "l1", None);
+        let upsert = "INSERT INTO reminder_snoozes (lesson_id, instance_start, minutes_before, snooze_until)
+                      VALUES ('l1', '2026-12-24T10:00:00Z', 15, '1')
+                      ON CONFLICT(lesson_id, instance_start, minutes_before)
+                      DO UPDATE SET snooze_until = excluded.snooze_until";
+        conn.execute(upsert, []).unwrap();
+        conn.execute(upsert, []).unwrap();
+        let rows = outbox(&conn);
+        let sz: Vec<_> = rows.iter().filter(|r| r.0 == "reminder_snoozes").collect();
+        assert_eq!(sz.len(), 2, "вставка + конфликтная правка = по одной записи на каждую");
+        assert_eq!(sz[0].3, 1);
+        assert_eq!(sz[1].3, 2);
+        assert_eq!(sz[1].2, "upsert");
+    }
+
+    #[test]
+    fn suppression_blocks_journal() {
+        let conn = migrated();
+        conn.execute_batch(
+            "BEGIN;
+             INSERT INTO _sync_control (key, value) VALUES ('suppress', '1');
+             INSERT INTO students (id, name, created_at, updated_at) VALUES ('s1', 'Иван', '1', '1');
+             UPDATE students SET name = 'Пётр' WHERE id = 's1';
+             DELETE FROM _sync_control WHERE key = 'suppress';
+             COMMIT;",
+        )
+        .unwrap();
+        assert_eq!(outbox_for(&conn, "students").len(), 0, "под подавлением журнал пуст");
+        conn.execute("UPDATE students SET name = 'Мария' WHERE id = 's1'", []).unwrap();
+        assert_eq!(outbox_for(&conn, "students").len(), 1, "после снятия подавления журнал пишется");
+        // Подавленная правка не инкрементировала версию — она осталась 1 до первой честной правки.
+        let v: i64 = conn.query_row("SELECT version FROM students WHERE id = 's1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 2, "первая неподавленная правка: 1+1");
+    }
+
+    #[test]
+    fn insert_select_journals_each_row() {
+        let conn = migrated();
+        conn.execute_batch(
+            "INSERT INTO students (id, name, created_at, updated_at)
+             SELECT 'a', 'А', '1', '1' UNION ALL SELECT 'b', 'Б', '1', '1' UNION ALL SELECT 'c', 'В', '1', '1';",
+        )
+        .unwrap();
+        let rows = outbox_for(&conn, "students");
+        assert_eq!(rows.len(), 3, "INSERT … SELECT журналируется построчно");
+    }
+
+    #[test]
+    fn migration_is_idempotent() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        let rows_before = outbox(&conn).len();
+        let triggers_before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'", [], |r| r.get(0))
+            .unwrap();
+        run(&conn).unwrap();
+        assert_eq!(outbox(&conn).len(), rows_before, "повторный прогон ничего не дублирует в журнале");
+        let triggers_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(triggers_before, triggers_after);
+    }
+
+    #[test]
+    fn seeding_covers_preexisting_rows() {
+        let conn = migrated();
+        // Строки «до миграции»: вставлены под подавлением, в журнал не попали.
+        conn.execute_batch(
+            "BEGIN;
+             INSERT INTO _sync_control (key, value) VALUES ('suppress', '1');
+             INSERT INTO students (id, name, created_at, updated_at) VALUES ('old1', 'Иван', '1', '1');
+             INSERT INTO students (id, name, created_at, updated_at) VALUES ('old2', 'Мария', '1', '1');
+             DELETE FROM _sync_control WHERE key = 'suppress';
+             COMMIT;",
+        )
+        .unwrap();
+        assert_eq!(outbox_for(&conn, "students").len(), 0);
+        // Сбрасываем флаг и зовём посев повторно — как миграция на базе с данными.
+        conn.execute("DELETE FROM _sync_meta WHERE key = 'outbox_seeded'", []).unwrap();
+        seed_outbox_if_needed(&conn).unwrap();
+        let rows = outbox_for(&conn, "students");
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.2 == "upsert" && r.3 == 1));
+        assert!(rows.iter().any(|r| r.1 == "old1"));
+        assert!(rows.iter().any(|r| r.1 == "old2"));
+        // Повторный посев ничего не добавляет.
+        let total = outbox(&conn).len();
+        seed_outbox_if_needed(&conn).unwrap();
+        assert_eq!(outbox(&conn).len(), total);
+    }
 }
