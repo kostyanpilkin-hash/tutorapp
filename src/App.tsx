@@ -15,6 +15,7 @@ import { keys } from "@/lib/queryKeys";
 import type { CalendarView, Lesson } from "@/types/lesson";
 import { CommandPalette } from "@/components/CommandPalette";
 import { TodayWidget } from "@/components/TodayWidget";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LessonFormDialog } from "@/components/lesson/LessonFormDialog";
 import { RescheduleDialog } from "@/components/lesson/RescheduleDialog";
 import { LessonCockpit } from "@/components/lesson/LessonCockpit";
@@ -283,15 +284,17 @@ export default function App() {
 
           {page === "home" && (
             <div className="mx-auto w-full max-w-3xl space-y-4 overflow-auto">
-              <TodayWidget
-                lessons={todayLessons}
-                loading={todayLoading}
-                activeDate={todayDate}
-                onPrevDay={() => setTodayDate(subDays(todayDate, 1))}
-                onNextDay={() => setTodayDate(addDays(todayDate, 1))}
-                onSelect={openEdit}
-                onCreate={() => openCreate()}
-              />
+              <ErrorBoundary>
+                <TodayWidget
+                  lessons={todayLessons}
+                  loading={todayLoading}
+                  activeDate={todayDate}
+                  onPrevDay={() => setTodayDate(subDays(todayDate, 1))}
+                  onNextDay={() => setTodayDate(addDays(todayDate, 1))}
+                  onSelect={openEdit}
+                  onCreate={() => openCreate()}
+                />
+              </ErrorBoundary>
             </div>
           )}
 

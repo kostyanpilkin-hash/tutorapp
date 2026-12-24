@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "src-tauri", "node_modules", "installers", ".tmp-review", "target"],
+    ignores: ["dist", "src-tauri", "node_modules", "installers", ".tmp-review", "target", "sandbox"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

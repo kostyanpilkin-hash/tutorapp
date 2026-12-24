@@ -29,7 +29,7 @@ export function LessonStatusBadges({ lesson, size = "sm", className }: Props) {
   const iconSize = size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5";
   const payment = lessonPaymentStatus(lesson);
   const statusKey = lesson.status as LessonStatus;
-  const StatusIcon = STATUS_ICON[statusKey];
+  const StatusIcon = STATUS_ICON[statusKey] ?? Calendar;
   const PaymentIcon = payment === "paid" ? CircleDollarSign : Wallet;
 
   return (
@@ -42,7 +42,7 @@ export function LessonStatusBadges({ lesson, size = "sm", className }: Props) {
       </span>
       <span title={t(`status.${lesson.status}`)}>
         <StatusIcon
-          className={cn(iconSize, STATUS_CLASS[statusKey])}
+          className={cn(iconSize, STATUS_CLASS[statusKey] ?? "text-muted-foreground")}
           aria-label={t(`status.${lesson.status}`)}
         />
       </span>

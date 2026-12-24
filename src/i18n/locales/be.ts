@@ -180,6 +180,8 @@ const be = {
     copied: "Скапіявана",
     close: "Закрыць",
     save: "Захаваць",
+    something_wrong: "Нешта пайшло не так",
+    reload: "Перазагрузіць",
   },
   timePicker: { hours: "Гадзіны", minutes: "Хвіліны", done: "Гатова", open: "Выбраць час", invalid: "Увядзіце час ГГ:ХХ ад 00:00 да 23:59", nextDay: "+1 дзень" },
   status: { scheduled: "Запланавана", completed: "Праведзена", cancelled: "Не адбылося", no_show: "Вучань не прыйшоў" },
