@@ -7,6 +7,7 @@ mod models;
 mod occurrences;
 mod recurrence;
 mod scheduler;
+pub mod sync_tables;
 mod telegram;
 #[cfg(windows)]
 mod windows_toast;
