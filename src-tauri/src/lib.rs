@@ -9,6 +9,8 @@ mod recurrence;
 mod scheduler;
 pub mod sync_tables;
 mod sync_control;
+#[cfg(test)]
+mod sync_integration_tests;
 mod telegram;
 #[cfg(windows)]
 mod windows_toast;

@@ -86,6 +86,18 @@ fn deletion_snapshot(version: i64) -> Value {
     json!({"op": "delete", "version": version})
 }
 
+/// Применённое чужое изменение поглощает всё, что отложено в нашей очереди
+/// по этой строке: записи безнадёжно устарели — их содержимое либо проиграло
+/// (и уже видно в перезаписях), либо поглощено входящей версией. Оставленные,
+/// они увезли бы обречённые номера версий с чужим содержимым.
+fn drop_pending(conn: &Connection, ch: &Change) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "DELETE FROM _outbox WHERE table_name = ?1 AND row_id = ?2",
+        rusqlite::params![ch.table_name, ch.row_id],
+    )?;
+    Ok(())
+}
+
 /// Применяет одно изменение. Транзакция и подавление журнала — снаружи
 /// (см. apply_batch): здесь только решение и запись.
 pub fn apply_change(conn: &Connection, ch: &Change) -> Result<ApplyOutcome, rusqlite::Error> {
@@ -140,6 +152,7 @@ pub fn apply_change(conn: &Connection, ch: &Change) -> Result<ApplyOutcome, rusq
     // мы не расходились, применяем без конфликта.
     if local_ver == ch.base_version {
         apply_incoming(conn)?;
+        drop_pending(conn, ch)?;
         return Ok(ApplyOutcome::Applied);
     }
 
@@ -168,6 +181,7 @@ pub fn apply_change(conn: &Connection, ch: &Change) -> Result<ApplyOutcome, rusq
             journal_overwrite(conn, ch, &local_snapshot, &incoming_snapshot)?;
         }
         apply_incoming(conn)?;
+        drop_pending(conn, ch)?;
         Ok(ApplyOutcome::Applied)
     } else {
         journal_overwrite(conn, ch, &incoming_snapshot, &local_snapshot)?;
@@ -195,7 +209,10 @@ mod tests {
              CREATE TABLE _overwrites (
                 id TEXT PRIMARY KEY, table_name TEXT NOT NULL, row_id TEXT NOT NULL,
                 loser_json TEXT NOT NULL, winner_json TEXT NOT NULL,
-                created_at TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0);",
+                created_at TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE _outbox (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL,
+                row_id TEXT NOT NULL, op TEXT NOT NULL, version INTEGER NOT NULL, created_at TEXT NOT NULL);",
         )
         .unwrap();
         c

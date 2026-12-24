@@ -111,11 +111,16 @@ pub fn mark_pushed(conn: &Connection, up_to_client_seq: i64) -> Result<(), Strin
 
 /// Применяет пачку чужих изменений в одной транзакции с подавленным журналом —
 /// иначе чужие правки породили бы записи в нашей исходящей очереди, и обмен
-/// ушёл бы в эхо-петлю.
-pub fn apply_batch(conn: &Connection, changes: &[Change]) -> Result<Vec<ApplyOutcome>, String> {
+/// ушёл бы в эхо-петлю. Записи собственного устройства пропускаются всегда:
+/// применять своё эхо бессмысленно, а после чужой победы оно родило бы
+/// ложную перезапись.
+pub fn apply_batch(conn: &Connection, own_device_id: &str, changes: &[Change]) -> Result<Vec<ApplyOutcome>, String> {
     with_suppressed(conn, |c| {
         let mut out = Vec::new();
         for ch in changes {
+            if ch.device_id == own_device_id {
+                continue;
+            }
             out.push(apply_change(c, ch).map_err(|e| e.to_string())?);
         }
         Ok(out)
@@ -270,7 +275,7 @@ mod tests {
             base_version: 0,
             row_json: Some(json!({"id": "x", "name": "чужое", "version": 2})),
         }];
-        let outcomes = apply_batch(&c, &incoming).unwrap();
+        let outcomes = apply_batch(&c, "dev-a", &incoming).unwrap();
         assert_eq!(outcomes, vec![ApplyOutcome::Applied]);
         let n: i64 = c.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0, "применение чужого не порождает эхо в исходящей очереди");
