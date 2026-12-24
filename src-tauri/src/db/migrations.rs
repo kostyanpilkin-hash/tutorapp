@@ -665,30 +665,37 @@ fn trigger_sql(t: &tutor_core::sync_tables::SyncedTable) -> String {
     let key_new = key_expr(t, Some("NEW"));
     let key_old = key_expr(t, Some("OLD"));
     let pkwhere = pk_where(t);
+    // Подавление — in-body условие (не WHEN): надгробие удаления пишется ВСЕГДА,
+    // даже под подавлением журнала — удаление оставляет след навсегда, иначе
+    // чужая запоздалая правка воскресит строку зомби. Форма INSERT…SELECT…WHERE
+    // доказана экспериментом (docs/cloud/20, сценарий 6b).
     let suppress = "NOT EXISTS (SELECT 1 FROM _sync_control WHERE key='suppress' AND value='1')";
     let now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
     format!(
         "DROP TRIGGER IF EXISTS trg_{name}_ins;
          CREATE TRIGGER trg_{name}_ins AFTER INSERT ON {name}
-         WHEN {suppress}
          BEGIN
            INSERT INTO _outbox (table_name, row_id, op, version, created_at)
-           VALUES ('{name}', {key_new}, 'upsert', 1, {now});
+           SELECT '{name}', {key_new}, 'upsert', 1, {now}
+           WHERE {suppress};
+           DELETE FROM _tombstones WHERE table_name = '{name}' AND row_id = {key_new};
          END;
          DROP TRIGGER IF EXISTS trg_{name}_upd;
          CREATE TRIGGER trg_{name}_upd AFTER UPDATE ON {name}
-         WHEN {suppress}
          BEGIN
-           UPDATE {name} SET version = version + 1 WHERE {pkwhere};
+           UPDATE {name} SET version = version + 1 WHERE {pkwhere} AND {suppress};
            INSERT INTO _outbox (table_name, row_id, op, version, created_at)
-           VALUES ('{name}', {key_new}, 'upsert', NEW.version + 1, {now});
+           SELECT '{name}', {key_new}, 'upsert', NEW.version + 1, {now}
+           WHERE {suppress};
          END;
          DROP TRIGGER IF EXISTS trg_{name}_del;
          CREATE TRIGGER trg_{name}_del AFTER DELETE ON {name}
-         WHEN {suppress}
          BEGIN
            INSERT INTO _outbox (table_name, row_id, op, version, created_at)
-           VALUES ('{name}', {key_old}, 'delete', OLD.version + 1, {now});
+           SELECT '{name}', {key_old}, 'delete', OLD.version + 1, {now}
+           WHERE {suppress};
+           INSERT OR REPLACE INTO _tombstones (table_name, row_id, version, deleted_at)
+           VALUES ('{name}', {key_old}, OLD.version + 1, {now});
          END;"
     )
 }
@@ -747,7 +754,30 @@ fn migrate_sync(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS _sync_control (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS _tombstones (
+            table_name TEXT NOT NULL,
+            row_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            deleted_at TEXT NOT NULL,
+            PRIMARY KEY (table_name, row_id)
+        );
+        CREATE TABLE IF NOT EXISTS _overwrites (
+            id TEXT PRIMARY KEY,
+            table_name TEXT NOT NULL,
+            row_id TEXT NOT NULL,
+            loser_json TEXT NOT NULL,
+            winner_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            seen INTEGER NOT NULL DEFAULT 0
         );",
+    )
+    .map_err(|e| e.to_string())?;
+    // Идентификатор устройства чеканится один раз — им подписываются исходящие
+    // изменения, хост различает по нему писателей.
+    conn.execute(
+        "INSERT OR IGNORE INTO _sync_meta (key, value) VALUES ('device_id', ?1)",
+        [uuid::Uuid::new_v4().to_string()],
     )
     .map_err(|e| e.to_string())?;
     // Триггеры пересоздаются при каждом старте: апгрейд приложения подхватывает
@@ -1028,5 +1058,101 @@ mod sync_tests {
         let total = outbox(&conn).len();
         seed_outbox_if_needed(&conn).unwrap();
         assert_eq!(outbox(&conn).len(), total);
+    }
+
+    #[test]
+    fn delete_writes_tombstone_even_suppressed() {
+        let conn = migrated();
+        conn.execute_batch(
+            "BEGIN;
+             INSERT INTO _sync_control (key, value) VALUES ('suppress', '1');
+             INSERT INTO students (id, name, created_at, updated_at) VALUES ('s1', 'Иван', '1', '1');
+             DELETE FROM students WHERE id = 's1';
+             DELETE FROM _sync_control WHERE key = 'suppress';
+             COMMIT;",
+        )
+        .unwrap();
+        assert_eq!(outbox_for(&conn, "students").len(), 0, "журнал подавлен");
+        // Но надгробие осталось: удаление — действие, а действия безследно не исчезают.
+        let v: i64 = conn
+            .query_row(
+                "SELECT version FROM _tombstones WHERE table_name = 'students' AND row_id = 's1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(v, 2, "надгробие новее последней версии строки (1+1)");
+    }
+
+    #[test]
+    fn insert_drops_tombstone() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        conn.execute("DELETE FROM students WHERE id = 's1'", []).unwrap();
+        let n: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM _tombstones WHERE table_name = 'students' AND row_id = 's1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1, "надгробие появилось");
+        insert_student(&conn, "s1");
+        let n: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM _tombstones WHERE table_name = 'students' AND row_id = 's1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0, "перерождение строки снимает надгробие");
+    }
+
+    #[test]
+    fn tombstone_version_tracks_edits() {
+        let conn = migrated();
+        insert_student(&conn, "s1");
+        conn.execute("UPDATE students SET name = 'Пётр' WHERE id = 's1'", []).unwrap();
+        conn.execute("UPDATE students SET name = 'Мария' WHERE id = 's1'", []).unwrap();
+        let v: i64 = conn.query_row("SELECT version FROM students WHERE id = 's1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 3);
+        conn.execute("DELETE FROM students WHERE id = 's1'", []).unwrap();
+        let v: i64 = conn
+            .query_row(
+                "SELECT version FROM _tombstones WHERE table_name = 'students' AND row_id = 's1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(v, 4, "надгробие — следующая версия линии правок");
+    }
+
+    #[test]
+    fn device_id_minted_once() {
+        let conn = migrated();
+        let id: String = conn
+            .query_row("SELECT value FROM _sync_meta WHERE key = 'device_id'", [], |r| r.get(0))
+            .unwrap();
+        assert!(id.len() >= 32, "device_id чеканится при миграции");
+        run(&conn).unwrap();
+        let id2: String = conn
+            .query_row("SELECT value FROM _sync_meta WHERE key = 'device_id'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(id, id2, "повторный прогон не перечеканивает устройство");
+    }
+
+    #[test]
+    fn overwrites_table_exists() {
+        let conn = migrated();
+        conn.execute(
+            "INSERT INTO _overwrites (id, table_name, row_id, loser_json, winner_json, created_at)
+             VALUES ('o1', 'students', 's1', '{}', '{}', '1')",
+            [],
+        )
+        .unwrap();
+        let seen: i64 = conn
+            .query_row("SELECT seen FROM _overwrites WHERE id = 'o1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(seen, 0, "новая перезапись не просмотрена");
     }
 }

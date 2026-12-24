@@ -80,7 +80,7 @@ pub const LOCAL_TABLES: &[&str] = &[
 /// Системные таблицы синхронизации (создаются миграциями, не классифицируются
 /// как доменные/локальные). Перечислены заранее, чтобы тест полноты мог
 /// исключать их осмысленно, а не по одному префиксу.
-pub const SYSTEM_TABLES: &[&str] = &["_outbox", "_sync_meta", "_sync_control", "_overwrites"];
+pub const SYSTEM_TABLES: &[&str] = &["_outbox", "_sync_meta", "_sync_control", "_overwrites", "_tombstones"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableClass {
