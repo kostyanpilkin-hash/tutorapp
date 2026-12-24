@@ -195,7 +195,15 @@ export async function cdp(cdpPort, expr) {
 
 export async function invoke(cdpPort, cmd, args = {}) {
   const jsonArgs = JSON.stringify(args).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
-  return cdp(cdpPort, `window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, JSON.parse(\`${jsonArgs}\`))`);
+  // Ошибки tauri-команд — строки: rejected promise с ними теряет текст
+  // в exceptionDetails. Ловим на стороне страницы и возвращаем значением.
+  const expr = `(async () => { try { return { ok: true, value: await window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, JSON.parse(\`${jsonArgs}\`)) }; } catch (e) { return { ok: false, error: typeof e === 'string' ? e : (e?.message || JSON.stringify(e) || String(e)) }; } })()`;
+  const r = await cdp(cdpPort, expr);
+  if (r && typeof r === 'object' && 'ok' in r) {
+    if (!r.ok) throw new Error(`${cmd}: ${r.error}`);
+    return r.value;
+  }
+  return r;
 }
 
 // ---------- ожидание ----------

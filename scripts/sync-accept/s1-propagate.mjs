@@ -12,7 +12,7 @@ function studentInput(name) {
     parentName: null, parentPhone: null, parentMessenger: null, birthDate: null,
     notes: '', lessonNote: '', timezone: null, defaultCost: null, defaultCurrency: null,
     defaultLink: null, defaultDuration: null, color: null, paidLessons: 0,
-    paymentReminderMode: 'auto', reminderAfterHours: 24, reminderWeekday: null, reminderMonthDay: null,
+    paymentReminderMode: 'manual', reminderAfterHours: 24, reminderWeekday: null, reminderMonthDay: null,
   };
 }
 
