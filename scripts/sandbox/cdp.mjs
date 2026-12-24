@@ -29,7 +29,7 @@ const done = new Promise((resolve) => {
     ws.close();
     setTimeout(resolve, 300);
   };
-  ws.onerror = (e) => { console.error('ws error'); resolve(); };
+  ws.onerror = () => { console.error('ws error'); resolve(); };
 });
 setTimeout(() => { console.error('таймаут'); process.exit(1); }, 15000);
 await done;

@@ -37,7 +37,8 @@ console.log(`таймзона ${tz}, дайджесты настроены на 
 
 // Чистим прежний посев (каскады снесут связанное)
 db.exec("PRAGMA busy_timeout=5000");
-db.exec("DELETE FROM homework WHERE id LIKE 'seed-%'");
+db.exec("DELETE FROM homework WHERE id LIKE 'seed-%' OR student_id LIKE 'seed-%' OR lesson_key LIKE 'seed%'");
+db.exec("DELETE FROM lesson_reviews WHERE student_id LIKE 'seed-%' OR lesson_id LIKE 'seed-%'");
 db.exec("DELETE FROM lesson_students WHERE lesson_id LIKE 'seed-%'");
 db.exec("DELETE FROM lessons WHERE id LIKE 'seed-%'");
 db.exec("DELETE FROM students WHERE id LIKE 'seed-%'");

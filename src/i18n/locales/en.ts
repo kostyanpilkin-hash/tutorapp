@@ -180,6 +180,8 @@ const en = {
     copied: "Copied",
     close: "Close",
     save: "Save",
+    something_wrong: "Something went wrong",
+    reload: "Reload",
   },
   timePicker: { hours: "Hours", minutes: "Minutes", done: "Done", open: "Choose time", invalid: "Enter time as HH:MM, 00:00 to 23:59", nextDay: "+1 day" },
   status: { scheduled: "Scheduled", completed: "Completed", cancelled: "Did not take place", no_show: "Student did not attend" },

@@ -9,7 +9,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { keys } from "@/lib/queryKeys";
+import { invalidateAppData, keys } from "@/lib/queryKeys";
+import { queryClient } from "@/lib/queryClient";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import type { Lesson } from "@/types/lesson";
@@ -34,6 +35,7 @@ export const useCockpitStore = create<CockpitState>((set) => ({
 export function openLessonCockpit(lesson: Lesson) {
   void api
     .startLesson(lesson.id, lesson.recurrenceInstanceDate || undefined)
+    .then(() => invalidateAppData(queryClient))
     .catch(() => {});
   useCockpitStore.getState().open(lesson);
 }
