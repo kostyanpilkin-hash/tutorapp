@@ -28,6 +28,8 @@ const REAL_DB = join(process.env.APPDATA || '', 'TutorApp', 'tutor.db');
 function prepareRealCopy() {
   if (!existsSync(REAL_DB)) throw new Error(`реальная база не найдена: ${REAL_DB}`);
   mkdirSync(SEED_DIR, { recursive: true });
+  // VACUUM INTO отказывается писать в существующий файл — старую копию сносим
+  try { rmSync(SEED_DB, { force: true }); } catch { /* занята — упадём честно ниже */ }
   // VACUUM INTO — консистентный снимок даже при живом боевом приложении (WAL)
   const db = new DatabaseSync(REAL_DB, { readOnly: true });
   try {
@@ -77,34 +79,40 @@ try {
   }
   log('экземпляры подключены, первичный разгон пошёл — меряем латентность UI');
 
-  // зонд латентности UI на A во время разгона: round-trip eval каждые 200 мс
-  const latencies = [];
+  // зонды латентности UI на ОБОИХ экземплярах во время разгона: A — сторона
+  // отправки (постоянные сканы очереди), B — сторона применения (тысячи
+  // записей в WAL) — голодание UI возможно с любой, меряем обе честно.
+  const latencies = { A: [], B: [] };
   let probing = true;
-  const probe = (async () => {
+  const probeOne = async (inst) => {
     while (probing) {
       const start = Date.now();
       try {
-        await cdp(a.cdpPort, '1+1');
-        latencies.push(Date.now() - start);
+        await cdp(inst.cdpPort, '1+1');
+        latencies[inst.name].push(Date.now() - start);
       } catch { /* окно перевозбуждено — тоже данные, пропускаем */ }
       await new Promise((r) => setTimeout(r, 200));
     }
-  })();
+  };
+  const probes = Promise.all([probeOne(a), probeOne(b)]);
 
   // (а) время полной сходимости — вся база переезжает
   const convergeMs = await waitConverge(a.dir, b.dir, { timeoutMs: 600_000 });
   probing = false;
-  await probe.catch(() => {});
+  await probes.catch(() => {});
   log(`(а) полная сходимость реальной базы: ${(convergeMs / 1000).toFixed(1)} с`);
 
-  // (б) латентность UI
-  if (latencies.length >= 5) {
-    const med = percentile(latencies, 0.5);
-    const p95 = percentile(latencies, 0.95);
-    log(`(б) латентность UI во время разгона: медиана ${med} мс, p95 ${p95} мс (зондов ${latencies.length})`);
-    if (p95 >= 100) throw new Error(`UI захлёбывался во время обмена: p95 ${p95} мс ≥ 100 мс`);
-  } else {
-    log(`(б) зондов мало (${latencies.length}) — разгон был быстрым, латентность не успели померить`);
+  // (б) латентность UI на обеих сторонах
+  for (const name of ['A', 'B']) {
+    const arr = latencies[name];
+    if (arr.length >= 5) {
+      const med = percentile(arr, 0.5);
+      const p95 = percentile(arr, 0.95);
+      log(`(б) латентность UI ${name} во время разгона: медиана ${med} мс, p95 ${p95} мс (зондов ${arr.length})`);
+      if (p95 >= 100) throw new Error(`UI ${name} захлёбывался во время обмена: p95 ${p95} мс ≥ 100 мс`);
+    } else {
+      log(`(б) зондов ${name} мало (${arr.length}) — разгон был быстрым, латентность не успели померить`);
+    }
   }
 
   // (в) холостой цикл после сходимости — должен быть миллисекунды
