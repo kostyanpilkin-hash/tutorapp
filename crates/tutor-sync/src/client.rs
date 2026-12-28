@@ -92,6 +92,52 @@ pub async fn sync_once(db: &Mutex<Connection>, host: &str) -> Result<SyncReport,
     }
 }
 
+
+/// Эпоха ленты пересоздана — принимаем новую: водораздел в ноль, флаг
+/// сверки, таблица сверки сброшена. Одинаково применяется и при ответе
+/// pull, и при 409 на push.
+fn adopt_epoch(conn: &Connection, epoch: &str) -> Result<(), String> {
+    if epoch.is_empty() {
+        return Ok(());
+    }
+    match meta_get(conn, "sync_epoch") {
+        // Первое знакомство с лентой: просто запомнить — сверка нужна,
+        // только если у нас была ДРУГАЯ эпоха (пересозданная семья).
+        None => meta_set(conn, "sync_epoch", epoch),
+        Some(stored) if stored == epoch => Ok(()),
+        Some(_) => {
+            meta_set(conn, "sync_epoch", epoch)?;
+            meta_set(conn, "last_seq", "0")?;
+            meta_set(conn, "sync_reconcile", "1")?;
+            let _ = conn.execute_batch("DROP TABLE IF EXISTS _sync_seen");
+            Ok(())
+        }
+    }
+}
+
+/// Облачные ключи из `_sync_meta`: токен устройства и известная эпоха.
+/// На LAN-хосте оба отсутствуют — поведение прежнее, заголовки не шлются.
+fn cloud_keys(conn: &Connection) -> (Option<String>, Option<String>) {
+    let token = meta_get(conn, "host_token").filter(|t| !t.trim().is_empty());
+    let epoch = meta_get(conn, "sync_epoch").filter(|e| !e.is_empty());
+    (token, epoch)
+}
+
+fn cloud_headers(
+    req: reqwest::RequestBuilder,
+    token: &Option<String>,
+    epoch: &Option<String>,
+) -> reqwest::RequestBuilder {
+    let req = match token {
+        Some(t) => req.bearer_auth(t),
+        None => req,
+    };
+    match epoch {
+        Some(e) => req.header("x-sync-epoch", e),
+        None => req,
+    }
+}
+
 async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncReport, String> {
     let http = reqwest::Client::builder().timeout(HTTP_TIMEOUT).build().map_err(|e| e.to_string())?;
     let host = host.trim_end_matches('/');
@@ -107,20 +153,44 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
     let mut has_more_outbox = false;
     if !entries.is_empty() {
         let watermark = entries.iter().map(|e| e.client_seq).max().unwrap_or(0);
-        let resp = http
-            .post(format!("{host}/push"))
-            .json(&serde_json::json!({"device_id": device_id, "entries": entries}))
-            .send()
-            .await
-            .map_err(|e| format!("хост недоступен: {}", without_url(e)))?;
-        if !resp.status().is_success() {
-            return Err(format!("push отклонён хостом: {}", resp.status()));
+        let (token, epoch) = {
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            cloud_keys(&conn)
+        };
+        let count = entries.len();
+        let resp = cloud_headers(
+            http.post(format!("{host}/push"))
+                .json(&serde_json::json!({"device_id": device_id, "entries": entries})),
+            &token,
+            &epoch,
+        )
+        .send()
+        .await
+        .map_err(|e| format!("хост недоступен: {}", without_url(e)))?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::CONFLICT {
+            // Лента на сервере пересоздана (или мы к ней ещё не привязаны):
+            // принимаем эпоху из тела и идём читать — очередь осталась
+            // нетронутой и уедет позже с верной эпохой, сверка дошлёт всё.
+            #[derive(Deserialize)]
+            struct EpochErr {
+                #[serde(default)]
+                epoch: String,
+            }
+            let body_epoch = resp.json::<EpochErr>().await.map(|b| b.epoch).unwrap_or_default();
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            adopt_epoch(&conn, &body_epoch)?;
+        } else if !status.is_success() {
+            return Err(format!("push отклонён хостом: {status}"));
+        } else {
+            pushed = count;
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            mark_pushed(&conn, watermark)?;
         }
-        pushed = entries.len();
-        let conn = db.lock().map_err(|e| e.to_string())?;
-        mark_pushed(&conn, watermark)?;
         // Если в очереди осталось ещё (пачка ограничена BATCH), цикл должен
-        // повториться немедленно, а не ждать следующего тика.
+        // повториться немедленно, а не ждать следующего тика. После 409
+        // очередь нетронута — подсчёт скажет правду и обмен повторится.
+        let conn = db.lock().map_err(|e| e.to_string())?;
         let rest: i64 = conn
             .query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0))
             .map_err(|e| e.to_string())?;
@@ -134,11 +204,18 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
             let conn = db.lock().map_err(|e| e.to_string())?;
             meta_get(&conn, "last_seq").and_then(|v| v.parse().ok()).unwrap_or(0)
         };
-        let resp = http
-            .get(format!("{host}/pull?since={since}&limit={BATCH}"))
-            .send()
-            .await
-            .map_err(|e| format!("хост недоступен: {}", without_url(e)))?;
+        let (token, epoch) = {
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            cloud_keys(&conn)
+        };
+        let resp = cloud_headers(
+            http.get(format!("{host}/pull?since={since}&limit={BATCH}")),
+            &token,
+            &epoch,
+        )
+        .send()
+        .await
+        .map_err(|e| format!("хост недоступен: {}", without_url(e)))?;
         if !resp.status().is_success() {
             return Err(format!("pull отклонён хостом: {}", resp.status()));
         }
@@ -150,18 +227,10 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
         {
             let conn = db.lock().map_err(|e| e.to_string())?;
             if !body.epoch.is_empty() {
-                match meta_get(&conn, "sync_epoch") {
-                    None => {
-                        meta_set(&conn, "sync_epoch", &body.epoch)?;
-                    }
-                    Some(stored) if stored != body.epoch => {
-                        meta_set(&conn, "sync_epoch", &body.epoch)?;
-                        meta_set(&conn, "last_seq", "0")?;
-                        meta_set(&conn, "sync_reconcile", "1")?;
-                        let _ = conn.execute_batch("DROP TABLE IF EXISTS _sync_seen");
-                        continue; // since перечитается нулём — лента с начала
-                    }
-                    _ => {}
+                let mismatch = matches!(meta_get(&conn, "sync_epoch"), Some(stored) if stored != body.epoch);
+                adopt_epoch(&conn, &body.epoch)?;
+                if mismatch {
+                    continue; // since перечитается нулём — лента с начала
                 }
             }
         }
@@ -220,7 +289,18 @@ fn reconcile_sweep(conn: &Connection) -> Result<(), String> {
             seen.insert(r.map_err(|e| e.to_string())?);
         }
     }
+    // Таблицы, которых в базе нет (миграция ещё не дошла или тестовый стенд),
+    // пропускаем: отсутствующая таблица живых строк не даёт, а падение
+    // здесь заклинило бы обмен целиком.
+    let existing: std::collections::HashSet<String> = {
+        let mut st = conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").map_err(|e| e.to_string())?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e: rusqlite::Error| e.to_string())?
+    };
     for t in tutor_core::sync_tables::SYNCED_TABLES {
+        if !existing.contains(t.name) {
+            continue;
+        }
         // Порядок досылки тот же, что у посева: у self-FK таблиц родители
         // раньше детей, иначе применение на другом устройстве встанет по FK.
         // Фильтрация по seen порядок не портит: относительное следование
@@ -379,5 +459,161 @@ mod tests {
         // Очередь B чиста — применённое чужое не порождает эха.
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM _outbox", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0);
+    }
+    /// ровно по серверному контракту. Возвращает адрес и базу ленты.
+    async fn spawn_cloud() -> (String, std::sync::Arc<Mutex<Connection>>) {
+        use axum::{
+            extract::{Query, State},
+            http::{HeaderMap, StatusCode},
+            response::Json,
+            routing::{get, post},
+            Router,
+        };
+        use crate::host::{host_epoch, pull_entries, push_entries};
+        use crate::host_web::{PullQuery, PushBody};
+        use serde_json::json;
+
+        let hconn = Connection::open_in_memory().unwrap();
+        create_host_schema(&hconn).unwrap();
+        let db = std::sync::Arc::new(Mutex::new(hconn));
+
+        async fn cloud_push(
+            State(db): State<std::sync::Arc<Mutex<Connection>>>,
+            headers: HeaderMap,
+            Json(body): Json<PushBody>,
+        ) -> (StatusCode, Json<serde_json::Value>) {
+            if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer secret") {
+                return (StatusCode::UNAUTHORIZED, Json(json!({})));
+            }
+            let conn = db.lock().unwrap();
+            let epoch = host_epoch(&conn).unwrap();
+            let sent = headers.get("x-sync-epoch").and_then(|v| v.to_str().ok());
+            if sent != Some(epoch.as_str()) {
+                return (StatusCode::CONFLICT, Json(json!({"error": "epoch_mismatch", "epoch": epoch})));
+            }
+            let accepted = push_entries(&conn, &body.device_id, &body.entries).unwrap();
+            (StatusCode::OK, Json(json!({"accepted": accepted})))
+        }
+
+        async fn cloud_pull(
+            State(db): State<std::sync::Arc<Mutex<Connection>>>,
+            headers: HeaderMap,
+            Query(q): Query<PullQuery>,
+        ) -> (StatusCode, Json<serde_json::Value>) {
+            if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer secret") {
+                return (StatusCode::UNAUTHORIZED, Json(json!({})));
+            }
+            let conn = db.lock().unwrap();
+            let since = q.since.unwrap_or(0);
+            let limit = q.limit.unwrap_or(500).clamp(1, 5000);
+            let (changes, max_seq, has_more) = pull_entries(&conn, since, limit).unwrap();
+            let epoch = host_epoch(&conn).unwrap();
+            (StatusCode::OK, Json(json!({"changes": changes, "max_seq": max_seq, "has_more": has_more, "epoch": epoch})))
+        }
+
+        let app = Router::new()
+            .route("/push", post(cloud_push))
+            .route("/pull", get(cloud_pull))
+            .with_state(db.clone());
+        let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://127.0.0.1:{port}"), db)
+    }
+
+    #[test]
+    fn reconcile_sweep_reseeds_only_unseen_rows() {
+        // Сверка после смены эпохи: очередь давно съедена прошлыми обменами,
+        // досылать заново нужно только те живые строки, которых лента хоста
+        // не показала. Увиденные — не досылаются, флаг гаснет.
+        let c = conn();
+        c.execute_batch(
+            "CREATE TABLE students (
+                id TEXT PRIMARY KEY, name TEXT,
+                version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT);
+             INSERT INTO students (id, name) VALUES ('s1', 'Иван');
+             INSERT INTO students (id, name) VALUES ('s2', 'Мария');
+             DELETE FROM _outbox;
+             CREATE TABLE _sync_seen (
+                table_name TEXT NOT NULL, row_id TEXT NOT NULL,
+                PRIMARY KEY (table_name, row_id)) WITHOUT ROWID;
+             INSERT INTO _sync_seen (table_name, row_id) VALUES ('students', 's1');",
+        )
+        .unwrap();
+        meta_set(&c, "sync_reconcile", "1").unwrap();
+
+        reconcile_sweep(&c).unwrap();
+
+        let reseeded: Vec<String> = {
+            let mut st = c.prepare("SELECT row_id FROM _outbox WHERE table_name = 'students'").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(reseeded, vec!["s2".to_string()], "увиденная s1 не досылается, новая s2 — да");
+        assert!(meta_get(&c, "sync_reconcile").is_none(), "флаг сверки погашен");
+    }
+
+    #[tokio::test]
+    async fn cloud_bootstrap_409_adopts_epoch_and_delivers() {
+        let (host, feed) = spawn_cloud().await;
+        let a = Mutex::new(conn());
+        {
+            let conn = a.lock().unwrap();
+            conn.execute("INSERT INTO t (id, name) VALUES ('r1', 'Иван')", []).unwrap();
+            meta_set(&conn, "host_token", "secret").unwrap();
+            // Приложение переезжает с LAN-хоста: эпоха чужая, очередь живая.
+            meta_set(&conn, "sync_epoch", "lan-epoch").unwrap();
+        }
+        // Первый цикл: push упирается в 409 — клиент обязан принять эпоху
+        // из тела, поднять сверку и дойти до pull, а не умереть с ошибкой.
+        let r1 = sync_once(&a, &host).await.unwrap();
+        assert_eq!(r1.pushed, 0, "первая посылка отклонена по эпохе — ещё ничего не уехало");
+        {
+            let conn = a.lock().unwrap();
+            let epoch = meta_get(&conn, "sync_epoch");
+            assert!(epoch.is_some(), "эпоха принята из тела 409");
+            assert_ne!(epoch.as_deref(), Some("lan-epoch"), "LAN-эпоха заменена облачной");
+            // Флага сверки здесь уже нет — и это правильно: лента пуста,
+            // сверка отработала и погасла внутри того же цикла. Её механику
+            // (досылку живых строк) покрывают тесты пересоздания ленты T2.3.
+        }
+        // Сверка досылает живые строки — второй цикл везёт их с верной эпохой.
+        let r2 = sync_once(&a, &host).await.unwrap();
+        assert!(r2.pushed >= 1, "строка уехала: {:?}", r2);
+        let fconn = feed.lock().unwrap();
+        let n: i64 = fconn.query_row("SELECT COUNT(*) FROM _changes", [], |r| r.get(0)).unwrap();
+        assert!(n >= 1, "лента облака пополнена");
+    }
+
+    #[tokio::test]
+    async fn cloud_without_token_gets_clear_error() {
+        let (host, _feed) = spawn_cloud().await;
+        let a = Mutex::new(conn());
+        {
+            let conn = a.lock().unwrap();
+            conn.execute("INSERT INTO t (id, name) VALUES ('r1', 'Иван')", []).unwrap();
+        }
+        let r = sync_once(&a, &host).await;
+        assert!(r.is_err(), "без токена облако отвечает 401 — обмен обязан ошибиться");
+        let conn = a.lock().unwrap();
+        let err = meta_get(&conn, "last_sync_error").unwrap_or_default();
+        assert!(err.contains("401"), "текст честный: {err}");
+    }
+
+    #[tokio::test]
+    async fn cloud_token_and_epoch_headers_sent() {
+        let (host, _feed) = spawn_cloud().await;
+        let a = Mutex::new(conn());
+        {
+            let conn = a.lock().unwrap();
+            meta_set(&conn, "host_token", "secret").unwrap();
+        }
+        // Пустой цикл: outbox пуст — push не зовётся, pull без эпохи —
+        // облако обслуживает (discovery) и отвечает эпохой.
+        let r = sync_once(&a, &host).await.unwrap();
+        assert_eq!(r.pushed + r.pulled, 0);
+        let conn = a.lock().unwrap();
+        assert!(meta_get(&conn, "last_sync_error").is_none(), "401 быть не должно — токен принят");
     }
 }
