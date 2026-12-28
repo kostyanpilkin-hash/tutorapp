@@ -131,6 +131,17 @@ pub async fn tg_disconnect(state: tauri::State<'_, AppState>) -> Result<(), Stri
     })
 }
 
+/// Переключение «бот в облаке»: гасит локальные циклы (RUN bump) и
+/// перезапускает — в режиме cloud start_bot сразу выходит.
+#[tauri::command]
+pub async fn tg_bot_mode(state: tauri::State<'_, AppState>, cloud: bool) -> Result<(), String> {
+    state.pool.with_conn(|conn| {
+        set_setting(conn, "tg_bot_mode", if cloud { "cloud" } else { "local" })
+    })?;
+    start_bot().await;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn tg_test() -> Result<(), String> {
     let conn = open_db()?;
@@ -152,6 +163,7 @@ pub fn tg_preferences(state: tauri::State<AppState>) -> Result<serde_json::Value
             "evening_time": setting(conn, "tg_evening_time").unwrap_or_else(|| "21:00".into()),
             "quiet_from": setting(conn, "tg_quiet_from").unwrap_or_else(|| "23".into()),
             "quiet_to": setting(conn, "tg_quiet_to").unwrap_or_else(|| "7".into()),
+            "bot_mode": setting(conn, "tg_bot_mode").unwrap_or_else(|| "local".into()),
         }))
     })
 }
@@ -166,6 +178,12 @@ pub async fn start_bot() {
     // The poll loop must run even before the owner links (pairing happens
     // via /start + code), so only the token is required here.
     let Some(token) = setting(&conn, "tg_token") else { return };
+    // Бот может жить в облаке (тот же токен поллит сервер) — тогда
+    // локальные циклы спят, чтобы не драться за getUpdates. Рубильник —
+    // настройка tg_bot_mode: "cloud" | anything else.
+    if setting(&conn, "tg_bot_mode").as_deref() == Some("cloud") {
+        return;
+    }
     // Fresh start: drop a stale poll error left by a previous run.
     let _ = conn.execute("DELETE FROM settings WHERE key = 'tg_last_error'", []);
     let bot = api::Bot::new(&token);

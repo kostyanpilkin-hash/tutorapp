@@ -233,6 +233,7 @@ export function SettingsPanel() {
     evening_time: "21:00",
     quiet_from: "23",
     quiet_to: "7",
+    bot_mode: "local",
   };
   const [tgCode, setTgCode] = useState("");
   const [tgUsername, setTgUsername] = useState("");
@@ -791,6 +792,20 @@ export function SettingsPanel() {
               </Select>
             </div>
           </div>
+          {cloudUi && (
+            <div className="flex items-center justify-between py-0.5">
+              <div>
+                <span className="text-sm">{t("settings.tgCloudBot")}</span>
+                <p className="text-xs text-muted-foreground">{t("settings.tgCloudBotHint")}</p>
+              </div>
+              <Switch
+                checked={tgPrefs.bot_mode === "cloud"}
+                onCheckedChange={(v) => {
+                  void api.tgBotMode(v).then(() => tgPrefsQuery.refetch());
+                }}
+              />
+            </div>
+          )}
           <div>
             <Label className="text-xs">{t("settings.tgFieldsTitle")}</Label>
             <p className="text-xs text-muted-foreground">{t("settings.tgFieldsHint")}</p>

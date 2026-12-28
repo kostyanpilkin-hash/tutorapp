@@ -252,6 +252,8 @@ const en = {
     phoneResetConfirm: "The old link will stop working. You'll need to rescan the QR code on your phone. Continue?",
     tgTitle: "Telegram bot",
     tgHint: "Notifications and schedule in Telegram. Create a bot via @BotFather and paste the token.",
+    tgCloudBot: "Bot runs in the cloud",
+    tgCloudBotHint: "The local bot sleeps — the server answers. Turn off to give control back to the app.",
     tgKeysTitle: "Access keys",
     tgKeysHint: "Link students and parents to the bot. Issue a key — the person sends it to the bot in Telegram.",
     tgKeysUnavailable: "Unavailable: cloud is not configured.",

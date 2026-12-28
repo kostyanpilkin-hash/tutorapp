@@ -229,10 +229,11 @@ export const api = {
   tgDisconnect: () => call(() => invoke<void>("tg_disconnect")),
   tgPreferences: () =>
     call(() =>
-      invoke<{ offsets: number[]; fields: string[]; digest_time: string; evening_time: string; quiet_from: string; quiet_to: string }>(
+      invoke<{ offsets: number[]; fields: string[]; digest_time: string; evening_time: string; quiet_from: string; quiet_to: string; bot_mode: string }>(
         "tg_preferences",
       ),
     ),
+  tgBotMode: (cloud: boolean) => call(() => invoke<void>("tg_bot_mode", { cloud })),
   tgTest: () => call(() => invoke<void>("tg_test")),
   tgChats: () => call(() => invoke<TgChatEntry[]>("tg_chats")),
   tgChatCode: (role: string, studentId?: string | null) =>

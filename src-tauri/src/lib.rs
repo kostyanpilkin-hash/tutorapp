@@ -106,6 +106,7 @@ pub fn run() {
             telegram::tg_disconnect,
             telegram::tg_test,
             telegram::tg_preferences,
+            telegram::tg_bot_mode,
             homework_create,
             homework_update,
             homework_delete,
