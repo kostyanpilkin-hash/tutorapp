@@ -192,6 +192,10 @@ impl T {
     pub fn st_debt(&self) -> &'static str { self.s("Живой долг", "Live debt", "Жывы доўг") }
     pub fn st_empty(&self) -> &'static str { self.s("Месяц только разворачивается — цифры появятся после первых занятий.", "The month is just unfolding — numbers will appear after the first lessons.", "Месяц толькі разгортваецца — лічбы з'явяцца пасля першых заняткаў.") }
 
+    pub fn role_student_soon(&self) -> &'static str { self.s("Кабинет ученика привязан ✅ Расписание и домашка появятся здесь скоро.", "Student cabinet linked ✅ Schedule and homework are coming soon.", "Кабінет вучня прывязаны ✅ Расклад і хатнія заданні з'явяцца тут хутка.") }
+    pub fn role_parent_soon(&self) -> &'static str { self.s("Кабинет родителя привязан ✅ Уведомления и итоги появятся здесь скоро.", "Parent cabinet linked ✅ Notifications and summaries are coming soon.", "Кабінет бацькі прывязаны ✅ Апавяшчэнні і вынікі з'явяцца тут хутка.") }
+    pub fn role_soon(&self) -> &'static str { self.s("Чат привязан ✅ Функции этой роли появятся скоро.", "Chat linked ✅ This role's features are coming soon.", "Чат прывязаны ✅ Функцыі гэтай ролі з'явяцца хутка.") }
+
     pub fn stats_left(&self, n: usize) -> String {
         match self.0 {
             L::Ru => format!("{n} впереди"),
