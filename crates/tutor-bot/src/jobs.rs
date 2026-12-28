@@ -79,6 +79,13 @@ pub trait JobsStore {
     /// Body of the default payment template — None means no automation.
     fn pay_template(&self) -> Option<String>;
     fn student_name(&self, student_id: &str) -> Option<String>;
+    /// Write-action buttons (done/cancel/homework/review) are attached only
+    /// when the host can actually perform those writes. The desktop app can;
+    /// a read-only host returns false and jobs send plain text instead of
+    /// buttons nobody could honor.
+    fn write_actions(&self) -> bool {
+        true
+    }
 }
 
 /// Quiet hours: `from`/`to` are hours, equal bounds mean off. Handles both
@@ -144,7 +151,11 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
     for (o, m) in due_reminders(&occs, &offs, now) {
         let key = format!("rem:{}:{}:{}", o.id, o.start, m);
         if !store.sent_mark(&key)? { continue; }
-        let markup = Some(messages::actions_markup(&t, store.create_ref(&o.id), store.single_student(o)));
+        let markup = if store.write_actions() {
+            Some(messages::actions_markup(&t, store.create_ref(&o.id), store.single_student(o)))
+        } else {
+            None
+        };
         let text = messages::reminder_text(&t, o, tz, &fields, m);
         let _ = bot.send(chat, &text, markup, false).await;
     }
@@ -197,7 +208,7 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                 let occs = store.occurrences(tz, today, today)?;
                 if !occs.is_empty() {
                     let msg = messages::evening_summary(&t, &occs, &fields, now);
-                    let markup = if messages::unmarked_count(&occs, now) > 0 {
+                    let markup = if store.write_actions() && messages::unmarked_count(&occs, now) > 0 {
                         messages::day_actions_markup(
                             &occs,
                             tz,
