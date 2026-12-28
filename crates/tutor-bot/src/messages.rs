@@ -35,8 +35,7 @@ pub fn reply_keyboard(t: &T) -> Value {
     json!({
         "keyboard": [
             [{ "text": t.today() }, { "text": t.tomorrow() }, { "text": t.week() }],
-            [{ "text": t.morning_digest() }, { "text": t.evening_digest() }],
-            [{ "text": t.debts() }, { "text": t.settings() }],
+            [{ "text": t.debts() }, { "text": t.stats() }, { "text": t.settings() }],
         ],
         "resize_keyboard": true,
         "is_persistent": true,
@@ -89,20 +88,89 @@ pub fn settings_markup(t: &T, offsets: &[i64], fields: &[String]) -> Value {
 
 // ---------- action buttons ----------
 
-/// The 4-button reminder set. `ref_id` is the numeric handle of the lesson
-/// occurrence in the host's `telegram_refs` table.
-pub fn actions_markup(t: &T, ref_id: i64, homework: bool) -> Value {
-    let cb = |a: &str| format!(r#"{{"a":"{a}","r":{ref_id}}}"#);
-    let mut rows = vec![
-        json!([{ "text": t.done(), "callback_data": cb("c"), "style": "success" },
-               { "text": t.no_show(), "callback_data": cb("n"), "style": "danger" }]),
-        json!([{ "text": t.paid(), "callback_data": cb("p"), "style": "success" },
-               { "text": t.cancel(), "callback_data": cb("x"), "style": "danger" }]),
-    ];
-    if homework {
-        rows.push(json!([{ "text": t.hw_assign(), "callback_data": cb("h") }]));
+/// Context-aware action set of one occurrence: what a button may do depends
+/// on the lesson's state and clock. A future lesson only gets 🚫/📋 —
+/// «проведено» appears once it started; terminal lessons keep payment,
+/// homework and review; cancelled keeps nothing but navigation.
+/// `origin` marks the hosting message ("d" = day list, "b" = debts, "r"/"" =
+/// standalone reminder) so the post-action re-render knows what to redraw.
+pub fn actions_markup(t: &T, o: &Occ, ref_id: i64, single: bool, now: DateTime<Utc>, origin: &str) -> Value {
+    let cb = |a: &str| {
+        if origin.is_empty() {
+            format!(r#"{{"a":"{a}","r":{ref_id}}}"#)
+        } else {
+            format!(r#"{{"a":"{a}","r":{ref_id},"k":"{origin}"}}"#)
+        }
+    };
+    let mut rows: Vec<Value> = Vec::new();
+    match o.status.as_str() {
+        "scheduled" => {
+            if o.start_utc > now {
+                // Будущее занятие: отмена и домашка — отмечать рано.
+                let mut row = vec![json!({ "text": t.cancel(), "callback_data": cb("x"), "style": "danger" })];
+                if single {
+                    row.push(json!({ "text": t.hw_assign(), "callback_data": cb("h") }));
+                }
+                rows.push(json!(row));
+            } else {
+                // Началось или прошло: полный набор отметок.
+                rows.push(json!([
+                    { "text": t.done(), "callback_data": cb("c"), "style": "success" },
+                    { "text": t.no_show(), "callback_data": cb("n"), "style": "danger" },
+                ]));
+                let mut row = vec![
+                    json!({ "text": t.paid(), "callback_data": cb("p"), "style": "success" }),
+                    json!({ "text": t.cancel(), "callback_data": cb("x"), "style": "danger" }),
+                ];
+                if single {
+                    row.push(json!({ "text": t.hw_assign(), "callback_data": cb("h") }));
+                }
+                rows.push(json!(row));
+            }
+        }
+        "completed" | "no_show" => {
+            let mut row: Vec<Value> = Vec::new();
+            if o.payment_status != "paid" && o.cost > 0.0 {
+                row.push(json!({ "text": t.paid(), "callback_data": cb("p"), "style": "success" }));
+            }
+            if single {
+                row.push(json!({ "text": t.hw_assign(), "callback_data": cb("h") }));
+            }
+            row.push(json!({ "text": t.rv_button(), "callback_data": cb("rv") }));
+            if !row.is_empty() {
+                rows.push(json!(row));
+            }
+        }
+        _ => {}
     }
     json!({ "inline_keyboard": rows })
+}
+
+/// Card-open parameters: ref + lesson shape + where to return to.
+pub struct CardOpts<'a> {
+    pub ref_id: i64,
+    pub single: bool,
+    pub origin: &'a str,
+}
+
+/// Single-lesson card: the shared card text plus the context action set and
+/// a back row returning to the hosting list (day "d", debts "b", reminder "").
+pub fn card_view(
+    t: &T,
+    o: &Occ,
+    tz: chrono_tz::Tz,
+    fields: &[String],
+    opts: &CardOpts,
+    now: DateTime<Utc>,
+) -> (String, Value) {
+    let text = lesson_card(t, o, tz, fields);
+    let (ref_id, origin) = (opts.ref_id, opts.origin);
+    let mut kb = actions_markup(t, o, ref_id, opts.single, now, origin)["inline_keyboard"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    kb.push(json!([{ "text": t.back(), "callback_data": format!(r#"{{"a":"b","r":{ref_id},"k":"{origin}"}}"#) }]));
+    (text, json!({ "inline_keyboard": kb }))
 }
 
 /// Cancel-only keyboard shown while the wizard waits for the assignment text.
@@ -173,31 +241,27 @@ pub fn review_confirmation(t: &T, text: &str) -> String {
 {}", t.rv_done(), crate::api::esc(text))
 }
 
-/// Per-lesson action rows for day lists: each scheduled lesson gets
-/// `✅HH:MM` `❌` `💰` `🚫` matching the lesson order top-to-bottom.
+/// Lesson picker of a day list: one clean row per lesson opens its card —
+/// `⚡ HH:MM · Name` matching the list order top-to-bottom. Action buttons
+/// live on the card, so a dense day never becomes a wall of buttons.
 /// `create_ref` mints (or reuses) the numeric handle of an occurrence id —
 /// the host's `telegram_refs` write stays outside this crate.
 pub fn day_actions_markup(
     occs: &[Occ],
     tz: chrono_tz::Tz,
     mut create_ref: impl FnMut(&str) -> i64,
-    is_single_student: impl Fn(&Occ) -> bool,
 ) -> Option<Value> {
     let mut rows: Vec<Value> = Vec::new();
-    for o in occs.iter().filter(|o| o.status == "scheduled").take(8) {
-        let r = create_ref(&o.id);
-        let cb = |a: &str| format!(r#"{{"a":"{a}","r":{r},"k":"d"}}"#);
-        let hhmm = o.start_utc.with_timezone(&tz).format("%H:%M");
-        let mut row = vec![
-            json!({ "text": format!("{hhmm} ✅"), "callback_data": cb("c"), "style": "success" }),
-            json!({ "text": "❌", "callback_data": cb("n"), "style": "danger" }),
-            json!({ "text": "💰", "callback_data": cb("p"), "style": "success" }),
-            json!({ "text": "🚫", "callback_data": cb("x"), "style": "danger" }),
-        ];
-        if is_single_student(o) {
-            row.push(json!({ "text": "📋", "callback_data": cb("h") }));
+    for o in occs.iter().take(10) {
+        if o.status == "cancelled" {
+            continue;
         }
-        rows.push(json!(row));
+        let r = create_ref(&o.id);
+        let hhmm = o.start_utc.with_timezone(&tz).format("%H:%M");
+        rows.push(json!([{
+            "text": format!("⚡ {hhmm} · {}", o.name),
+            "callback_data": format!(r#"{{"a":"v","r":{r},"k":"d"}}"#),
+        }]));
     }
     if rows.is_empty() {
         None
@@ -481,11 +545,33 @@ pub fn stats_message(t: &T, month: &str, st: &MonthStats) -> String {
 
 // ---------- debts ----------
 
-/// One unpaid lesson aggregated into the debts list.
+/// One unpaid lesson aggregated into the debts list. `ref_id` lets the
+/// message offer a one-tap «оплачено» per debt row; `day_label` is the
+/// preformatted lesson date shown on the button.
 pub struct DebtItem {
     pub student_name: String,
     pub cost: f64,
     pub currency: String,
+    pub ref_id: i64,
+    pub day_label: String,
+}
+
+/// Clickable debtors: one «💰 дата · имя · сумма» button per unpaid lesson —
+/// the mark lands straight from the list, no card detour needed.
+pub fn debts_markup(_t: &T, items: &[DebtItem]) -> Option<Value> {
+    let mut rows: Vec<Value> = Vec::new();
+    for d in items.iter().take(12) {
+        rows.push(json!([{
+            "text": format!("💰 {} · {} · {} {}", d.day_label, d.student_name, d.cost, d.currency),
+            "callback_data": format!(r#"{{"a":"p","r":{},"k":"b"}}"#, d.ref_id),
+            "style": "success",
+        }]));
+    }
+    if rows.is_empty() {
+        None
+    } else {
+        Some(json!({ "inline_keyboard": rows }))
+    }
 }
 
 /// Exactly the Finance → Debts list, grouped per student and currency.
@@ -583,8 +669,10 @@ pub fn result_text(t: &T, name: &str, action: &str, lesson: Option<&LessonSnapsh
 
 /// Самодостаточная карточка подтверждения отмены: статичный текст
 /// (без «через N минут» — карточка может перерисовываться когда угодно)
-/// и цветные кнопки «Да, отменить» / «Назад».
-pub fn cancel_confirm(t: &T, o: &Occ, tz: chrono_tz::Tz, ref_id: i64, day_list: bool) -> (String, Value) {
+/// и цветные кнопки «Да, отменить» / «Назад». `origin` — откуда открыли
+/// ("d" список дня, "b" должники, "v" карточка, "" напоминание): «назад»
+/// ведёт туда, а «да» рисует его после действия.
+pub fn cancel_confirm(t: &T, o: &Occ, tz: chrono_tz::Tz, ref_id: i64, origin: &str) -> (String, Value) {
     let s = o.start_utc.with_timezone(&tz);
     let e = s + Duration::minutes(o.duration_minutes);
     let text = format!(
@@ -595,10 +683,13 @@ pub fn cancel_confirm(t: &T, o: &Occ, tz: chrono_tz::Tz, ref_id: i64, day_list: 
         e.format("%H:%M"),
         esc(&o.name),
     );
-    let k = if day_list { r#","k":"d""# } else { "" };
+    let k = if origin.is_empty() { String::new() } else { format!(r#", "k":"{origin}""#) };
+    // «Назад» из подтверждения: карточка переоткрывается («v» повторно
+    // рисует её со свежим состоянием), из напоминания — «b» как раньше.
+    let back_a = if origin.is_empty() { "b" } else { "v" };
     let markup = json!({ "inline_keyboard": [[
         { "text": t.yes(), "callback_data": format!(r#"{{"a":"X","r":{ref_id}{k}}}"#), "style": "danger" },
-        { "text": t.back(), "callback_data": format!(r#"{{"a":"b","r":{ref_id}{k}}}"#), "style": "primary" },
+        { "text": t.back(), "callback_data": format!(r#"{{"a":"{back_a}","r":{ref_id}{k}}}"#), "style": "primary" },
     ]]});
     (text, markup)
 }

@@ -141,10 +141,10 @@ fn golden_day_message_with_cancelled() {
 fn golden_debts_message() {
     let t = t_ru();
     let items = vec![
-        DebtItem { student_name: "Иван".into(), cost: 30.0, currency: "BYN".into() },
-        DebtItem { student_name: "Иван".into(), cost: 20.0, currency: "BYN".into() },
-        DebtItem { student_name: "Мария".into(), cost: 25.0, currency: "BYN".into() },
-        DebtItem { student_name: "Пётр".into(), cost: 15.0, currency: "BYN".into() },
+        DebtItem { student_name: "Иван".into(), cost: 30.0, currency: "BYN".into(), ref_id: 1, day_label: "28.10".into() },
+        DebtItem { student_name: "Иван".into(), cost: 20.0, currency: "BYN".into(), ref_id: 2, day_label: "30.10".into() },
+        DebtItem { student_name: "Мария".into(), cost: 25.0, currency: "BYN".into(), ref_id: 3, day_label: "30.10".into() },
+        DebtItem { student_name: "Пётр".into(), cost: 15.0, currency: "BYN".into(), ref_id: 4, day_label: "29.10".into() },
     ];
     let got = debts_message(&t, &items);
     let expected = "<b>💸 Должники</b>\n\n<b>Иван</b>\n<pre>\n 2 занятия  50 BYN</pre>\n<b>Итого: 50 BYN</b>\n\n<b>Мария</b>\n<pre>\n 1 занятие  25 BYN</pre>\n<b>Итого: 25 BYN</b>\n\n<b>Пётр</b>\n<pre>\n 1 занятие  15 BYN</pre>\n<b>Итого: 15 BYN</b>\n\n<b>Всего: 90 BYN</b>";
@@ -188,8 +188,10 @@ fn golden_settings_markup() {
 #[test]
 fn golden_actions_markup() {
     let t = t_ru();
-    // Single-student lesson: the homework row is appended.
-    let got = actions_markup(&t, 1, true);
+    let occs = oct30_lessons();
+    // 12:00 UTC — оба занятия дня уже начались: полный набор отметок.
+    let after = "2024-10-30T12:00:00Z".parse().unwrap();
+    let got = actions_markup(&t, &occs[0], 1, true, after, "");
     let expected = json!({
         "inline_keyboard": [
             [
@@ -199,17 +201,60 @@ fn golden_actions_markup() {
             [
                 { "text": "💰 Оплачено", "callback_data": "{\"a\":\"p\",\"r\":1}", "style": "success" },
                 { "text": "🚫 Отменить", "callback_data": "{\"a\":\"x\",\"r\":1}", "style": "danger" },
-            ],
-            [
                 { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":1}" },
             ],
         ]
     });
     assert_eq!(got, expected);
 
-    // Group lesson: no homework row (groups are not implemented in T1).
-    let got = actions_markup(&t, 1, false);
-    assert_eq!(got["inline_keyboard"].as_array().unwrap().len(), 2);
+    // Будущее занятие (до начала): только отмена и домашка — отмечать рано.
+    let before = "2024-10-30T06:00:00Z".parse().unwrap();
+    let got = actions_markup(&t, &occs[0], 1, true, before, "");
+    let expected = json!({
+        "inline_keyboard": [
+            [
+                { "text": "🚫 Отменить", "callback_data": "{\"a\":\"x\",\"r\":1}", "style": "danger" },
+                { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":1}" },
+            ],
+        ]
+    });
+    assert_eq!(got, expected);
+
+    // Групповое занятие: без домашки — 🚫/📋 схлопываются до одной кнопки.
+    let got = actions_markup(&t, &occs[0], 1, false, before, "");
+    let rows = got["inline_keyboard"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].as_array().unwrap().len(), 1);
+    assert_eq!(rows[0][0]["text"], "🚫 Отменить");
+
+    // Завершённое неоплаченное занятие: оплата + домашка + отзыв, origin k=b.
+    let mut done = occs[0].clone();
+    done.status = "completed".into();
+    done.payment_status = "unpaid".into();
+    let got = actions_markup(&t, &done, 5, true, after, "b");
+    let expected = json!({
+        "inline_keyboard": [
+            [
+                { "text": "💰 Оплачено", "callback_data": "{\"a\":\"p\",\"r\":5,\"k\":\"b\"}", "style": "success" },
+                { "text": "📋 Домашка", "callback_data": "{\"a\":\"h\",\"r\":5,\"k\":\"b\"}" },
+                { "text": "📝 Отзыв", "callback_data": "{\"a\":\"rv\",\"r\":5,\"k\":\"b\"}" },
+            ],
+        ]
+    });
+    assert_eq!(got, expected);
+
+    // Оплаченное: 💰 пропадает.
+    done.payment_status = "paid".into();
+    let got = actions_markup(&t, &done, 5, true, after, "d");
+    let row = &got["inline_keyboard"][0].as_array().unwrap();
+    assert_eq!(row.len(), 2);
+    assert_eq!(row[0]["text"], "📋 Домашка");
+    assert_eq!(row[1]["text"], "📝 Отзыв");
+
+    // Отменённое: действий нет вообще.
+    done.status = "cancelled".into();
+    let got = actions_markup(&t, &done, 5, true, after, "d");
+    assert_eq!(got["inline_keyboard"].as_array().unwrap().len(), 0);
 }
 
 #[test]
@@ -220,19 +265,32 @@ fn golden_day_actions_markup_content() {
     let markup = day_actions_markup(&occs, tz(), |_| {
         n += 1;
         n
-    }, |o| o.name == "Иван").unwrap();
+    }).unwrap();
     let rows = markup["inline_keyboard"].as_array().unwrap();
+    // Один чистый ряд на занятие: кнопка открывает карточку («v»).
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0][0]["text"], json!("10:00 ✅"));
-    assert_eq!(rows[0][0]["callback_data"], json!(r#"{"a":"c","r":1,"k":"d"}"#));
-    assert_eq!(rows[1][0]["text"], json!("12:30 ✅"));
-    assert_eq!(rows[1][0]["callback_data"], json!(r#"{"a":"c","r":2,"k":"d"}"#));
-    assert_eq!(rows[0][3]["text"], json!("🚫"));
-    assert_eq!(rows[0][3]["callback_data"], json!(r#"{"a":"x","r":1,"k":"d"}"#));
-    // Иван is single-student → 📋 homework button appended; Мария is not → none.
-    assert_eq!(rows[0][4]["text"], json!("📋"));
-    assert_eq!(rows[0][4]["callback_data"], json!(r#"{"a":"h","r":1,"k":"d"}"#));
-    assert_eq!(rows[1].as_array().unwrap().len(), 4);
+    assert_eq!(rows[0][0]["text"], json!("⚡ 10:00 · Иван"));
+    assert_eq!(rows[0][0]["callback_data"], json!(r#"{"a":"v","r":1,"k":"d"}"#));
+    assert_eq!(rows[1][0]["text"], json!("⚡ 12:30 · Мария"));
+    assert_eq!(rows[1][0]["callback_data"], json!(r#"{"a":"v","r":2,"k":"d"}"#));
+    assert_eq!(rows[0].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn golden_debts_markup_clickable() {
+    use tutor_bot::messages::debts_markup;
+    let t = t_ru();
+    let items = vec![
+        DebtItem { student_name: "Иван".into(), cost: 30.0, currency: "BYN".into(), ref_id: 1, day_label: "28.10".into() },
+        DebtItem { student_name: "Мария".into(), cost: 25.0, currency: "USD".into(), ref_id: 2, day_label: "30.10".into() },
+    ];
+    let got = debts_markup(&t, &items).unwrap();
+    let rows = got["inline_keyboard"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0][0]["text"], json!("💰 28.10 · Иван · 30 BYN"));
+    assert_eq!(rows[0][0]["callback_data"], json!(r#"{"a":"p","r":1,"k":"b"}"#));
+    assert_eq!(rows[1][0]["text"], json!("💰 30.10 · Мария · 25 USD"));
+    assert!(debts_markup(&t, &[]).is_none());
 }
 
 #[test]

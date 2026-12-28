@@ -152,7 +152,7 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
         let key = format!("rem:{}:{}:{}", o.id, o.start, m);
         if !store.sent_mark(&key)? { continue; }
         let markup = if store.write_actions() {
-            Some(messages::actions_markup(&t, store.create_ref(&o.id), store.single_student(o)))
+            Some(messages::actions_markup(&t, o, store.create_ref(&o.id), store.single_student(o), now, ""))
         } else {
             None
         };
@@ -213,7 +213,6 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                             &occs,
                             tz,
                             |occ_id| store.create_ref(occ_id),
-                            |o| store.single_student(o),
                         )
                     } else {
                         None

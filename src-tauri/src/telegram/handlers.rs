@@ -29,9 +29,9 @@ pub fn reply_keyboard(t: &super::texts::T) -> Value {
     messages::reply_keyboard(t)
 }
 
-/// Inline action rows for the lessons of a day list (refs minted locally).
+/// Inline picker rows of a day list: one button per lesson opens its card.
 fn day_actions(conn: &Connection, occs: &[Occ], tz: chrono_tz::Tz) -> Option<Value> {
-    messages::day_actions_markup(occs, tz, |id| create_ref(conn, id), |o| single_student_of_occ(conn, &o.id).is_some())
+    messages::day_actions_markup(occs, tz, |id| create_ref(conn, id))
 }
 
 // ---------- poll loop ----------
@@ -250,7 +250,10 @@ async fn handle_message(bot: &Bot, m: Message) -> Result<(), String> {
             bot.send(chat_id, &messages::evening_summary(&t, &occs, &fields, now), markup, true).await?;
         }
         "debts" => {
-            bot.send(chat_id, &debts_message(&t, &conn)?, None, true).await?;
+            let items = debt_items(&conn, tz)?;
+            let text = messages::debts_message(&t, &items);
+            let markup = messages::debts_markup(&t, &items);
+            bot.send(chat_id, &text, markup, true).await?;
         }
         "stats" => {
             bot.send(chat_id, &stats_message(&t, &conn, tz)?, None, true).await?;
@@ -319,19 +322,27 @@ fn stats_message(t: &super::texts::T, conn: &Connection, tz: chrono_tz::Tz) -> R
     Ok(messages::stats_message(t, &month, &st))
 }
 
-/// The debts list of the shared builder fed from the local database:
-/// non-archived debt entries become `DebtItem`s, formatting is shared.
-fn debts_message(t: &super::texts::T, conn: &Connection) -> Result<String, String> {
-    let items: Vec<DebtItem> = crate::commands::finance::debt_lessons(conn)?
+/// Live debt items for the debts list: non-archived debt entries become
+/// `DebtItem`s carrying their ref and day label for the one-tap pay buttons.
+fn debt_items(conn: &Connection, tz: chrono_tz::Tz) -> Result<Vec<DebtItem>, String> {
+    Ok(crate::commands::finance::debt_lessons(conn)?
         .into_iter()
         .filter(|d| !d.debt_archived)
-        .map(|d| DebtItem {
-            student_name: d.student_name,
-            cost: d.cost,
-            currency: d.currency,
+        .map(|d| {
+            let day_label = d
+                .start_at
+                .parse::<chrono::DateTime<Utc>>()
+                .map(|dt| dt.with_timezone(&tz).format("%d.%m").to_string())
+                .unwrap_or_default();
+            DebtItem {
+                student_name: d.student_name,
+                cost: d.cost,
+                currency: d.currency,
+                ref_id: create_ref(conn, &d.lesson_id),
+                day_label,
+            }
         })
-        .collect();
-    Ok(messages::debts_message(t, &items))
+        .collect())
 }
 
 // ---------- homework wizard ----------
@@ -512,41 +523,74 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
             bot.answer_callback(&cb.id, None).await.ok();
             bot.send(chat_id, t.settings(), None, true).await?;
         }
+        "v" => {
+            // Lesson card from a picker button: details + context actions.
+            bot.answer_callback(&cb.id, None).await.ok();
+            if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
+                if let Some(occ) = find_occ(&conn, &occ_id) {
+                    let tz = occurrences::timezone(&conn);
+                    let fields = field_flags(&conn);
+                    let single = single_student_of_occ(&conn, &occ_id).is_some();
+                    let origin = d.k.as_deref().unwrap_or("");
+                    let opts = messages::CardOpts {
+                        ref_id: d.r.unwrap_or_default(),
+                        single,
+                        origin,
+                    };
+                    let (text, markup) =
+                        messages::card_view(&t, &occ, tz, &fields, &opts, Utc::now());
+                    bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
+                }
+            }
+        }
         "x" => {
             // Cancel confirmation: a self-contained static card (rich-safe —
             // full re-render, no markup-only swap).
             bot.answer_callback(&cb.id, Some(t.confirm_cancel())).await.ok();
             let r = d.r.unwrap_or_default();
-            let day_list = d.k.as_deref() == Some("d");
+            let origin = d.k.as_deref().unwrap_or("");
             if let Some(occ_id) = resolve_ref(&conn, r) {
                 if let Some(occ) = find_occ(&conn, &occ_id) {
                     let tz = occurrences::timezone(&conn);
-                    let (text, markup) = messages::cancel_confirm(&t, &occ, tz, r, day_list);
+                    let (text, markup) = messages::cancel_confirm(&t, &occ, tz, r, origin);
                     bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
                 }
             }
         }
         "b" => {
-            // Back from the confirmation: re-render the original card whole —
-            // day list exactly, single reminder with the honest minutes left.
+            // Back to the hosting message: day list (k=d), debts (k=b) or
+            // the standalone reminder — each re-rendered whole.
             bot.answer_callback(&cb.id, None).await.ok();
             let tz = occurrences::timezone(&conn);
             if let Some(occ_id) = resolve_ref(&conn, d.r.unwrap_or_default()) {
-                if d.k.as_deref() == Some("d") {
-                    if let Some(date) = occ_local_date(&conn, &occ_id, tz) {
-                        if let Ok(occs) = day_occurrences(&conn, date) {
-                            let fields = field_flags(&conn);
-                            let text = messages::day_message(&t, date, &occs, tz, &fields, "");
-                            bot.edit_text(chat_id, msg_id, &text, day_actions(&conn, &occs, tz)).await?;
+                match d.k.as_deref() {
+                    Some("d") => {
+                        if let Some(date) = occ_local_date(&conn, &occ_id, tz) {
+                            if let Ok(occs) = day_occurrences(&conn, date) {
+                                let fields = field_flags(&conn);
+                                let text = messages::day_message(&t, date, &occs, tz, &fields, "");
+                                bot.edit_text(chat_id, msg_id, &text, day_actions(&conn, &occs, tz)).await?;
+                            }
                         }
                     }
-                } else if let Some(occ) = find_occ(&conn, &occ_id) {
-                    let fields = field_flags(&conn);
-                    let left = (occ.start_utc - Utc::now()).num_minutes().max(0);
-                    let text = messages::reminder_text(&t, &occ, tz, &fields, left);
-                    let single = single_student_of_occ(&conn, &occ_id).is_some();
-                    let markup = messages::actions_markup(&t, d.r.unwrap_or_default(), single);
-                    bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
+                    Some("b") => {
+                        let items = debt_items(&conn, tz)?;
+                        let text = messages::debts_message(&t, &items);
+                        let markup = messages::debts_markup(&t, &items);
+                        bot.edit_text(chat_id, msg_id, &text, markup).await?;
+                    }
+                    _ => {
+                        if let Some(occ) = find_occ(&conn, &occ_id) {
+                            let fields = field_flags(&conn);
+                            let left = (occ.start_utc - Utc::now()).num_minutes().max(0);
+                            let text = messages::reminder_text(&t, &occ, tz, &fields, left);
+                            let single = single_student_of_occ(&conn, &occ_id).is_some();
+                            let markup = messages::actions_markup(
+                                &t, &occ, d.r.unwrap_or_default(), single, Utc::now(), "",
+                            );
+                            bot.edit_text(chat_id, msg_id, &text, Some(markup)).await?;
+                        }
+                    }
                 }
             }
         }
@@ -671,26 +715,36 @@ async fn handle_callback(bot: &Bot, cb: CallbackQuery) -> Result<(), String> {
                     };
                     bot.answer_callback(&cb.id, Some(toast)).await.ok();
                     let tz = occurrences::timezone(&conn);
-                    if d.k.as_deref() == Some("d") {
-                        // Multi-lesson day list: re-render it with fresh statuses.
-                        if let Some(date) = occ_id.as_deref().and_then(|o| occ_local_date(&conn, o, tz)) {
-                            let occs = day_occurrences(&conn, date)?;
-                            let today = Utc::now().with_timezone(&tz).date_naive();
-                            let title = if date == today {
-                                t.today()
-                            } else if date == today + Duration::days(1) {
-                                t.tomorrow()
-                            } else {
-                                ""
-                            };
-                            let fields = field_flags(&conn);
-                            let text = messages::day_message(&t, date, &occs, tz, &fields, title);
-                            bot.edit_text(chat_id, msg_id, &text, day_actions(&conn, &occs, tz)).await.ok();
+                    match d.k.as_deref() {
+                        Some("d") => {
+                            // Multi-lesson day list: re-render it with fresh statuses.
+                            if let Some(date) = occ_id.as_deref().and_then(|o| occ_local_date(&conn, o, tz)) {
+                                let occs = day_occurrences(&conn, date)?;
+                                let today = Utc::now().with_timezone(&tz).date_naive();
+                                let title = if date == today {
+                                    t.today()
+                                } else if date == today + Duration::days(1) {
+                                    t.tomorrow()
+                                } else {
+                                    ""
+                                };
+                                let fields = field_flags(&conn);
+                                let text = messages::day_message(&t, date, &occs, tz, &fields, title);
+                                bot.edit_text(chat_id, msg_id, &text, day_actions(&conn, &occs, tz)).await.ok();
+                            }
                         }
-                    } else {
-                        // Single-lesson reminder: collapse to the final state.
-                        let text = result_text(&t, &conn, &row_id, &name, action, tz);
-                        bot.edit_text(chat_id, msg_id, &text, None).await.ok();
+                        Some("b") => {
+                            // Debts list: the paid row drops out on re-render.
+                            let items = debt_items(&conn, tz)?;
+                            let text = messages::debts_message(&t, &items);
+                            let markup = messages::debts_markup(&t, &items);
+                            bot.edit_text(chat_id, msg_id, &text, markup).await.ok();
+                        }
+                        _ => {
+                            // Single-lesson reminder: collapse to the final state.
+                            let text = result_text(&t, &conn, &row_id, &name, action, tz);
+                            bot.edit_text(chat_id, msg_id, &text, None).await.ok();
+                        }
                     }
                     // The wrap-up ritual of the bot: after «Проведено» offer to
                     // assign homework — single-student lessons only, and only
