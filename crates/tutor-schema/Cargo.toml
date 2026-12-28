@@ -1,0 +1,15 @@
+[package]
+name = "tutor-schema"
+version = "0.1.0"
+edition = "2021"
+authors = ["TutorApp"]
+license = "UNLICENSED"
+description = "Database schema and migrations shared by the desktop app and the sync infrastructure"
+
+[dependencies]
+tutor-core = { path = "../tutor-core" }
+tutor-sync = { path = "../tutor-sync" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+serde_json = "1"

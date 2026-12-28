@@ -5035,6 +5035,7 @@ dependencies = [
  "ts-rs",
  "tutor-bot",
  "tutor-core",
+ "tutor-schema",
  "tutor-sync",
  "uuid",
  "validator",
@@ -5062,6 +5063,18 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "serde",
+]
+
+[[package]]
+name = "tutor-schema"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "serde_json",
+ "tutor-core",
+ "tutor-sync",
+ "uuid",
 ]
 
 [[package]]
