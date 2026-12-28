@@ -10,8 +10,10 @@ use std::sync::Mutex;
 /// а длинное применение пачки не должно блокировать UI на общем соединении.
 fn open_sync_conn() -> Result<Connection, String> {
     let conn = Connection::open(crate::db::db_path()).map_err(|e| e.to_string())?;
-    conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")
-        .map_err(|e| e.to_string())?;
+    conn.execute_batch(
+        "PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
+    )
+    .map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
@@ -28,7 +30,9 @@ pub struct SyncStatus {
 pub fn read_status(conn: &Connection) -> Result<SyncStatus, String> {
     let g = |k: &str| tutor_sync::client::meta_get(conn, k);
     let unseen: i64 = conn
-        .query_row("SELECT COUNT(*) FROM _overwrites WHERE seen = 0", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM _overwrites WHERE seen = 0", [], |r| {
+            r.get(0)
+        })
         .map_err(|e| e.to_string())?;
     let host_url = g("host_url").filter(|u| !u.is_empty());
     Ok(SyncStatus {
@@ -46,7 +50,8 @@ pub fn set_host(conn: &Connection, url: &str) -> Result<(), String> {
 }
 
 pub fn clear_host(conn: &Connection) -> Result<(), String> {
-    conn.execute("DELETE FROM _sync_meta WHERE key = 'host_url'", []).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM _sync_meta WHERE key = 'host_url'", [])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -149,7 +154,9 @@ pub fn disable_sync(state: tauri::State<AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn sync_now(_state: tauri::State<'_, AppState>) -> Result<tutor_sync::SyncReport, String> {
+pub async fn sync_now(
+    _state: tauri::State<'_, AppState>,
+) -> Result<tutor_sync::SyncReport, String> {
     // Свежое короткое соединение: ручной прогон редок, а держать постоянное
     // второе соединение ради него незачем. Замок общий — цикл подождёт.
     let conn = open_sync_conn()?;
@@ -170,7 +177,8 @@ pub fn restore_overwrite(state: tauri::State<AppState>, id: String) -> Result<()
 #[tauri::command]
 pub fn mark_overwrites_seen(state: tauri::State<AppState>) -> Result<(), String> {
     state.pool.with_conn(|c| {
-        c.execute("UPDATE _overwrites SET seen = 1 WHERE seen = 0", []).map_err(|e| e.to_string())?;
+        c.execute("UPDATE _overwrites SET seen = 1 WHERE seen = 0", [])
+            .map_err(|e| e.to_string())?;
         Ok(())
     })
 }
@@ -196,7 +204,11 @@ mod tests {
         set_host(&c, "http://127.0.0.1:4571/").unwrap();
         let s = read_status(&c).unwrap();
         assert!(s.enabled);
-        assert_eq!(s.host_url.as_deref(), Some("http://127.0.0.1:4571"), "хвостовой слеш срезан");
+        assert_eq!(
+            s.host_url.as_deref(),
+            Some("http://127.0.0.1:4571"),
+            "хвостовой слеш срезан"
+        );
         c.execute(
             "INSERT INTO _overwrites (id, table_name, row_id, loser_json, winner_json, created_at) VALUES ('o1', 'students', 's1', '{}', '{}', '1')",
             [],
@@ -233,8 +245,130 @@ mod tests {
     async fn run_lock_is_shared() {
         // Механика одного замка: занятый guard исключает второй прогон.
         let guard = run_lock().lock().await;
-        assert!(run_lock().try_lock().is_err(), "второй прогон ждёт, а не дублирует");
+        assert!(
+            run_lock().try_lock().is_err(),
+            "второй прогон ждёт, а не дублирует"
+        );
         drop(guard);
         assert!(run_lock().try_lock().is_ok());
     }
+}
+
+// ---------- ключи доступа к боту (облачные чаты) ----------
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
+pub struct TgChatEntry {
+    pub chat_id: i64,
+    pub role: String,
+    pub student_id: Option<String>,
+    pub lang: String,
+}
+
+/// host_url + host_token для вызовов облачного API из приложения.
+fn cloud_creds(conn: &Connection) -> Result<(String, String), String> {
+    let url = tutor_sync::client::meta_get(conn, "host_url").filter(|u| !u.trim().is_empty());
+    let token = tutor_sync::client::meta_get(conn, "host_token").filter(|t| !t.trim().is_empty());
+    match (url, token) {
+        (Some(u), Some(t)) => Ok((u.trim_end_matches('/').to_string(), t)),
+        _ => Err("Облако не настроено".to_string()),
+    }
+}
+
+fn cloud_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+async fn cloud_call<T: serde::de::DeserializeOwned>(
+    conn: &Mutex<Connection>,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Result<T, String> {
+    let (url, token) = {
+        let c = conn.lock().map_err(|e| e.to_string())?;
+        cloud_creds(&c)?
+    };
+    let mut req = cloud_client()?
+        .request(method, format!("{url}{path}"))
+        .bearer_auth(token);
+    if let Some(b) = body {
+        req = req.json(&b);
+    }
+    let resp = req.send().await.map_err(|e| e.without_url().to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("облако ответило {status}: {text}"));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("{e}: {text}"))
+}
+
+#[derive(serde::Deserialize)]
+struct ChatsResp {
+    chats: Vec<TgChatEntry>,
+}
+
+#[tauri::command]
+pub async fn tg_chats(_state: tauri::State<'_, AppState>) -> Result<Vec<TgChatEntry>, String> {
+    let conn = open_sync_conn()?;
+    let resp: ChatsResp = cloud_call(
+        &Mutex::new(conn),
+        reqwest::Method::GET,
+        "/api/v1/chats",
+        None,
+    )
+    .await?;
+    Ok(resp.chats)
+}
+
+#[derive(serde::Deserialize)]
+struct CodeResp {
+    code: String,
+    expires_at: i64,
+}
+
+#[derive(serde::Serialize)]
+pub struct TgChatCode {
+    pub code: String,
+    pub expires_at: i64,
+}
+
+/// Выдать ключ привязки ученику/родителю. Живёт 10 минут.
+#[tauri::command]
+pub async fn tg_chat_code(
+    _state: tauri::State<'_, AppState>,
+    role: String,
+    student_id: Option<String>,
+) -> Result<TgChatCode, String> {
+    let conn = open_sync_conn()?;
+    let resp: CodeResp = cloud_call(
+        &Mutex::new(conn),
+        reqwest::Method::POST,
+        "/api/v1/chats/codes",
+        Some(serde_json::json!({ "role": role, "student_id": student_id })),
+    )
+    .await?;
+    Ok(TgChatCode {
+        code: resp.code,
+        expires_at: resp.expires_at,
+    })
+}
+
+#[tauri::command]
+pub async fn tg_chat_revoke(
+    _state: tauri::State<'_, AppState>,
+    chat_id: i64,
+) -> Result<(), String> {
+    let conn = open_sync_conn()?;
+    let _: serde_json::Value = cloud_call(
+        &Mutex::new(conn),
+        reqwest::Method::DELETE,
+        &format!("/api/v1/chats/{chat_id}"),
+        None,
+    )
+    .await?;
+    Ok(())
 }

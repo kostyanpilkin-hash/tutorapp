@@ -52,6 +52,18 @@ export interface SyncReport {
   has_more: boolean;
 }
 
+export interface TgChatEntry {
+  chat_id: number;
+  role: string;
+  student_id: string | null;
+  lang: string;
+}
+
+export interface TgChatCode {
+  code: string;
+  expires_at: number;
+}
+
 export interface OverwriteEntry {
   id: string;
   table_name: string;
@@ -222,6 +234,10 @@ export const api = {
       ),
     ),
   tgTest: () => call(() => invoke<void>("tg_test")),
+  tgChats: () => call(() => invoke<TgChatEntry[]>("tg_chats")),
+  tgChatCode: (role: string, studentId?: string | null) =>
+    call(() => invoke<TgChatCode>("tg_chat_code", { role, studentId: studentId ?? null })),
+  tgChatRevoke: (chatId: number) => call(() => invoke<void>("tg_chat_revoke", { chatId })),
   resetPhoneKey: () => call(() => invoke<void>("reset_phone_key")),
   setPhoneServer: (enabled: boolean) =>
     call(() => invoke<void>("set_phone_server", { enabled })),

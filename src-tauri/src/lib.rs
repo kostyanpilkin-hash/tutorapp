@@ -1,5 +1,4 @@
 mod commands;
-mod testharness;
 mod db;
 mod domain;
 mod http_server;
@@ -7,16 +6,20 @@ mod models;
 mod occurrences;
 mod recurrence;
 mod scheduler;
-pub mod sync_tables;
 mod sync_client;
 mod sync_control;
 #[cfg(test)]
 mod sync_integration_tests;
+pub mod sync_tables;
 mod telegram;
+mod testharness;
 #[cfg(windows)]
 mod windows_toast;
 
-use commands::{finance::*, homework::*, lessons::*, reminders::*, settings::*, shortcut::*, students::*, students_bulk::*, window_fx::*};
+use commands::{
+    finance::*, homework::*, lessons::*, reminders::*, settings::*, shortcut::*, students::*,
+    students_bulk::*, window_fx::*,
+};
 use db::{init_db, AppState};
 use scheduler::start_scheduler;
 use tauri::{
@@ -130,15 +133,18 @@ pub fn run() {
             sync_client::list_overwrites,
             sync_client::restore_overwrite,
             sync_client::mark_overwrites_seen,
+            sync_client::tg_chats,
+            sync_client::tg_chat_code,
+            sync_client::tg_chat_revoke,
         ])
         .setup(|app| {
-        // Sandbox instance: mark the window and start the test harness server.
-        if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_title("🧪 ПЕСОЧНИЦА — TutorApp");
+            // Sandbox instance: mark the window and start the test harness server.
+            if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_title("🧪 ПЕСОЧНИЦА — TutorApp");
+                }
+                crate::testharness::spawn();
             }
-            crate::testharness::spawn();
-        }
 
             http_server::maybe_start();
             tauri::async_runtime::spawn(async { telegram::start_bot().await });
@@ -147,9 +153,13 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
 
-            let mut tray_builder = TrayIconBuilder::new()
-                .menu(&menu)
-                .tooltip(if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() { "🧪 ПЕСОЧНИЦА — TutorApp" } else { "TutorApp" });
+            let mut tray_builder = TrayIconBuilder::new().menu(&menu).tooltip(
+                if std::env::var_os("TUTOR_APP_DATA_DIR").is_some() {
+                    "🧪 ПЕСОЧНИЦА — TutorApp"
+                } else {
+                    "TutorApp"
+                },
+            );
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
@@ -163,7 +173,9 @@ pub fn run() {
                     }
                     "quit" => {
                         if let Some(state) = app.try_state::<AppState>() {
-                            state.scheduler_running.store(false, std::sync::atomic::Ordering::Relaxed);
+                            state
+                                .scheduler_running
+                                .store(false, std::sync::atomic::Ordering::Relaxed);
                         }
                         app.exit(0)
                     }

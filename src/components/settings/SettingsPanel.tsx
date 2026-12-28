@@ -31,6 +31,7 @@ import { useToastStore } from "@/stores/toastStore";
 import { useUpdateStore } from "@/stores/updateStore";
 import { cn } from "@/lib/utils";
 import { SyncSettings } from "@/components/settings/SyncSettings";
+import { TgKeys } from "@/components/settings/TgKeys";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -824,6 +825,7 @@ export function SettingsPanel() {
         </div>
       </div>
 
+      {cloudUi && tgState?.linked && <TgKeys />}
       {cloudUi && <SyncSettings />}
     </>
   );
