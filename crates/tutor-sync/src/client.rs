@@ -216,6 +216,27 @@ async fn sync_once_inner(db: &Mutex<Connection>, host: &str) -> Result<SyncRepor
         .send()
         .await
         .map_err(|e| format!("хост недоступен: {}", without_url(e)))?;
+        if resp.status() == reqwest::StatusCode::CONFLICT {
+            // Тот же контракт, что у push: эпоха в теле. adopt_epoch обнулит
+            // водораздел и поднимет сверку — следующий виток цикла
+            // перечитает ленту с начала уже с верной эпохой.
+            #[derive(Deserialize)]
+            struct EpochErr {
+                #[serde(default)]
+                epoch: String,
+            }
+            let body_epoch = resp
+                .json::<EpochErr>()
+                .await
+                .map(|b| b.epoch)
+                .unwrap_or_default();
+            if body_epoch.is_empty() {
+                return Err("pull отклонён хостом: 409 без эпохи".to_string());
+            }
+            let conn = db.lock().map_err(|e| e.to_string())?;
+            adopt_epoch(&conn, &body_epoch)?;
+            continue;
+        }
         if !resp.status().is_success() {
             return Err(format!("pull отклонён хостом: {}", resp.status()));
         }
@@ -584,6 +605,54 @@ mod tests {
         let fconn = feed.lock().unwrap();
         let n: i64 = fconn.query_row("SELECT COUNT(*) FROM _changes", [], |r| r.get(0)).unwrap();
         assert!(n >= 1, "лента облака пополнена");
+    }
+
+    #[tokio::test]
+    async fn cloud_pull_409_adopts_epoch_and_resyncs() {
+        // Переезд на другой облачный инстанс с пустой очередью: первым же
+        // делом идёт pull со старой эпохой. Клиент обязан принять новую из
+        // тела 409, обнулить водораздел и перечитать — иначе застрянет.
+        let (host, feed) = spawn_cloud().await;
+        let a = Mutex::new(conn());
+        {
+            let conn = a.lock().unwrap();
+            // Сверка ходит по доменным таблицам — игрушечная t ей не видна,
+            // поэтому посев делаем в настоящую таблицу students.
+            conn.execute_batch(
+                "CREATE TABLE students (
+                    id TEXT PRIMARY KEY, name TEXT,
+                    version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT);
+                 INSERT INTO students (id, name) VALUES ('s1', 'Иван');",
+            )
+            .unwrap();
+            meta_set(&conn, "host_token", "secret").unwrap();
+            meta_set(&conn, "sync_epoch", "old-cloud-epoch").unwrap();
+            meta_set(&conn, "last_seq", "777").unwrap();
+            conn.execute("DELETE FROM _outbox", []).unwrap();
+        }
+        let r = sync_once(&a, &host).await.unwrap();
+        let _ = r;
+        {
+            let conn = a.lock().unwrap();
+            let epoch = meta_get(&conn, "sync_epoch").unwrap();
+            assert_ne!(epoch, "old-cloud-epoch", "эпоха заменена из тела 409");
+            assert_eq!(
+                meta_get(&conn, "last_seq").as_deref(),
+                Some("0"),
+                "водораздел обнулён — чужая семья нумеруется с нуля"
+            );
+            // Сверка дослала живые строки в очередь — уедут следующим циклом.
+            let reseeded: i64 = conn
+                .query_row("SELECT COUNT(*) FROM _outbox WHERE table_name = 'students' AND row_id = 's1'", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(reseeded, 1, "живая строка вернулась в очередь после сверки");
+        }
+        // Следующий цикл везёт строку уже с правильной эпохой.
+        let r2 = sync_once(&a, &host).await.unwrap();
+        assert!(r2.pushed >= 1, "строка уехала после переезда: {:?}", r2);
+        let fconn = feed.lock().unwrap();
+        let n: i64 = fconn.query_row("SELECT COUNT(*) FROM _changes", [], |r| r.get(0)).unwrap();
+        assert!(n >= 1, "лента нового облака пополнена");
     }
 
     #[tokio::test]
