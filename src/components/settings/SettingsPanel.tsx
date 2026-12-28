@@ -32,6 +32,7 @@ import { useUpdateStore } from "@/stores/updateStore";
 import { cn } from "@/lib/utils";
 import { SyncSettings } from "@/components/settings/SyncSettings";
 import { TgKeys } from "@/components/settings/TgKeys";
+import { WhatsNewDialog } from "@/components/WhatsNew";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -202,6 +203,7 @@ export function SettingsPanel() {
 
   const [section, setSection] = useState<SettingsSection>("general");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const phoneQuery = useQuery({
     queryKey: keys.phone.links(),
@@ -868,6 +870,15 @@ export function SettingsPanel() {
       <SettingRow icon={Info} label={t("app.title")} hint={t("settings.version", { version: appInfo.data?.version ?? "—" })}>
         <UpdateCheckButton />
       </SettingRow>
+      <Button variant="outline" onClick={() => setWhatsNewOpen(true)} className="w-full">
+        {t("settings.whatsNew")}
+      </Button>
+      <WhatsNewDialog
+        open={whatsNewOpen}
+        version={appInfo.data?.version ?? ""}
+        seenVersion={null}
+        onClose={() => setWhatsNewOpen(false)}
+      />
     </>
   );
 

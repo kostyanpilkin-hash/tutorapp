@@ -252,6 +252,7 @@ const ru = {
     phoneResetConfirm: "Старая ссылка перестанет работать. Нужно будет заново отсканировать QR на телефоне. Продолжить?",
     tgTitle: "Telegram-бот",
     tgHint: "Уведомления и расписание в Telegram. Создайте бота у @BotFather и вставьте токен.",
+    whatsNew: "Что нового",
     tgCloudBot: "Бот работает в облаке",
     tgCloudBotHint: "Локальный бот спит — отвечает сервер. Выключите, чтобы вернуть управление приложению.",
     tgKeysTitle: "Ключи доступа",
@@ -712,7 +713,10 @@ const ru = {
     templateName: "Название",
     templateText: "Текст",
   },
+  whatsnew: {
+    title: "Что нового в {{version}}",
+    gotIt: "Понятно",
+  },
 };
-
 
 export default ru;

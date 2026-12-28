@@ -33,6 +33,7 @@ import { RemindersPanel } from "@/components/reminders/RemindersPanel";
 import { StudentsPanel } from "@/components/students/StudentsPanel";
 import { ToastHost } from "@/components/ui/ToastHost";
 import { UpdateNotifier } from "@/components/UpdateNotifier";
+import { WhatsNewGate } from "@/components/WhatsNew";
 import { ContextMenuProvider } from "@/components/ui/context-menu";
 import { Button } from "@/components/ui/button";
 import i18n from "@/i18n";
@@ -419,6 +420,7 @@ export default function App() {
         />
         <ToastHost />
         <UpdateNotifier />
+        <WhatsNewGate loaded={loaded} />
       </div>
     </ContextMenuProvider>
   );

@@ -252,6 +252,7 @@ const be = {
     phoneResetConfirm: "Старая спасылка перастане працаваць. Трэба будзе зноў адсканаваць QR на тэлефоне. Працягнуць?",
     tgTitle: "Telegram-бот",
     tgHint: "Апавяшчэнні і расклад у Telegram. Стварыце бота праз @BotFather і ўстаўце токен.",
+    whatsNew: "Што новага",
     tgCloudBot: "Бот працуе ў воблаку",
     tgCloudBotHint: "Лакальны бот спіць — адказвае сервер. Выключыце, каб вярнуць кіраванне праграме.",
     tgKeysTitle: "Ключы доступу",
@@ -711,6 +712,10 @@ const be = {
     phrasePlaceholder: "Напрыклад: працаваў актыўна",
     templateName: "Назва",
     templateText: "Тэкст",
+  },
+  whatsnew: {
+    title: "Што новага ў {{version}}",
+    gotIt: "Зразумела",
   },
 };
 
