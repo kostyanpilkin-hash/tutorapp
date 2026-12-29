@@ -431,7 +431,7 @@ pub fn fam_schedule_message(t: &T, occs: &[Occ], tz: chrono_tz::Tz) -> String {
     s
 }
 
-fn weekday_name(t: &T, d: NaiveDate) -> &'static str {
+pub fn weekday_name(t: &T, d: NaiveDate) -> &'static str {
     let (ru, en, be) = match d.weekday() {
         chrono::Weekday::Mon => ("Пн", "Mon", "Пн"),
         chrono::Weekday::Tue => ("Вт", "Tue", "Аў"),

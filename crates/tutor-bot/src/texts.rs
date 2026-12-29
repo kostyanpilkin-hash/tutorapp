@@ -34,6 +34,89 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    /// «по вторникам и четвергам» — список BYDAY-кодов в разговорной форме.
+    pub fn fam_days_phrase(&self, codes: &[String]) -> String {
+        let name = |c: &str| -> String {
+            let d: &'static str = match (self.0, c) {
+                (L::Ru, "MO") => "понедельникам", (L::Ru, "TU") => "вторникам",
+                (L::Ru, "WE") => "средам", (L::Ru, "TH") => "четвергам",
+                (L::Ru, "FR") => "пятницам", (L::Ru, "SA") => "субботам",
+                (L::Ru, "SU") => "воскресеньям",
+                (L::Be, "MO") => "панядзелках", (L::Be, "TU") => "аўторках",
+                (L::Be, "WE") => "серадах", (L::Be, "TH") => "чацвяргах",
+                (L::Be, "FR") => "пятніцах", (L::Be, "SA") => "суботах",
+                (L::Be, "SU") => "нядзелях",
+                (L::En, "MO") => "Mondays", (L::En, "TU") => "Tuesdays",
+                (L::En, "WE") => "Wednesdays", (L::En, "TH") => "Thursdays",
+                (L::En, "FR") => "Fridays", (L::En, "SA") => "Saturdays",
+                (L::En, "SU") => "Sundays",
+                _ => "",
+            };
+            if d.is_empty() { c.to_string() } else { d.to_string() }
+        };
+        let mut names: Vec<String> = codes.iter().map(|c| name(c)).collect();
+        let last = names.pop().unwrap_or_default();
+        let and = match self.0 { L::Ru => "и", L::Be => "і", L::En => "and" };
+        let list = if names.is_empty() {
+            last
+        } else {
+            format!("{} {and} {}", names.join(", "), last)
+        };
+        match self.0 {
+            L::Ru => format!("по {list}"),
+            L::Be => format!("па {list}"),
+            L::En => format!("on {list}"),
+        }
+    }
+    pub fn watch_cancel(&self, date: &str, time: &str) -> String {
+        match self.0 {
+            L::Ru => format!("❌ Занятие {date} в {time} отменено"),
+            L::En => format!("❌ Lesson on {date} at {time} cancelled"),
+            L::Be => format!("❌ Занятак {date} у {time} адменены"),
+        }
+    }
+    pub fn watch_move(&self, from: &str, to: &str) -> String {
+        match self.0 {
+            L::Ru => format!("🔁 Занятие перенесено: было {from} → стало {to}"),
+            L::En => format!("🔁 Lesson moved: was {from} → now {to}"),
+            L::Be => format!("🔁 Занятак перанесены: было {from} → стала {to}"),
+        }
+    }
+    pub fn watch_create(&self, date: &str, time: &str) -> String {
+        match self.0 {
+            L::Ru => format!("➕ Новое занятие: {date} в {time}"),
+            L::En => format!("➕ New lesson: {date} at {time}"),
+            L::Be => format!("➕ Новы занятак: {date} у {time}"),
+        }
+    }
+    pub fn watch_series_move(&self, from: &str, to: &str, since: &str) -> String {
+        match self.0 {
+            L::Ru => format!("🔁 Расписание изменилось: занятия {from} переезжают {to}, начиная с {since}"),
+            L::En => format!("🔁 Schedule changed: lessons {from} move {to}, starting {since}"),
+            L::Be => format!("🔁 Расклад змяніўся: заняткі {from} пераязджаюць {to}, пачынаючы з {since}"),
+        }
+    }
+    pub fn watch_series_create(&self, desc: &str, first: &str) -> String {
+        match self.0 {
+            L::Ru => format!("📅 Добавлены занятия: {desc}, первое — {first}"),
+            L::En => format!("📅 Lessons added: {desc}, first — {first}"),
+            L::Be => format!("📅 Дададзены заняткі: {desc}, першы — {first}"),
+        }
+    }
+    pub fn watch_series_removed(&self, desc: &str, last: &str) -> String {
+        match self.0 {
+            L::Ru => format!("🗑 Занятия {desc} убраны из расписания, последнее — {last}"),
+            L::En => format!("🗑 Lessons {desc} removed from schedule, last — {last}"),
+            L::Be => format!("🗑 Заняткі {desc} прыбраны з раскладу, апошні — {last}"),
+        }
+    }
+    pub fn watch_glued(&self, n: i64) -> String {
+        match self.0 {
+            L::Ru => format!("📋 Расписание обновлено: {n} {} — смотрите «Расписание»", slav(n, "изменение", "изменения", "изменений")),
+            L::En => format!("📋 Schedule updated: {n} {} — see «Schedule»", if n == 1 { "change" } else { "changes" }),
+            L::Be => format!("📋 Расклад абноўлены: {n} {} — глядзіце «Расклад»", slav(n, "змяненне", "змяненні", "змяненняў")),
+        }
+    }
     pub fn fam_pay_title(&self) -> &'static str { self.s("💳 Оплаты", "💳 Payments", "💳 Аплаты") }
     pub fn fam_pay_clean(&self) -> &'static str { self.s("Всё оплачено ✅", "All paid ✅", "Усё аплачана ✅") }
     /// «К оплате: 120 USD за 4 занятия» — сумма уже отформатирована.
