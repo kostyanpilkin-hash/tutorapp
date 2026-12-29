@@ -140,6 +140,7 @@ impl T {
     pub fn unpaid_label(&self) -> &'static str { self.s("Не оплачено:", "Unpaid:", "Не аплачана:") }
     pub fn link_text(&self) -> &'static str { self.s("Ссылка", "Link", "Спасылка") }
     pub fn test_ok(&self) -> &'static str { self.s("Связь с TutorApp работает ✅", "TutorApp connection works ✅", "Сувязь з TutorApp працуе ✅") }
+    pub fn keyboard_on(&self) -> &'static str { self.s("Кнопки меню — под полем ввода ⌨️", "Menu buttons live under the input field ⌨️", "Кнопкі меню — пад полем уводу ⌨️") }
     pub fn hw_assign(&self) -> &'static str { self.s("📋 Домашка", "📋 Homework", "📋 Хатняе") }
     pub fn hw_ask_text(&self) -> &'static str { self.s("Пришлите текст задания одним сообщением.", "Send the assignment text as one message.", "Дашліце тэкст задання адным паведамленнем.") }
     pub fn hw_ask_due(&self) -> &'static str { self.s("К какому сроку? Выберите кнопкой или введите дату (25.12).", "Due when? Pick a button or type a date (25.12).", "Да якога тэрміну? Абярыце кнопкай або увядзіце дату (25.12).") }
