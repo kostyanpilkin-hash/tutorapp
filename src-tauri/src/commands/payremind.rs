@@ -67,6 +67,13 @@ pub async fn send_payment_reminder(
 
     let text = crate::commands::templates::render_template_html(&template.text, &student_name, &amount, count);
 
+    // Привязанный родитель → текст рендерит и шлёт облачный бот (ему —
+    // напрямую, владельцу — копия). Облако само решает по выключателю;
+    // без родителя — как раньше, готовый текст падает в бот владельца.
+    if crate::sync_client::parent_chat_linked(&student_id).await {
+        return crate::sync_client::cloud_send_remind(&student_id).await;
+    }
+
     let (bot, chat) = crate::telegram::bot_and_chat(&conn).ok_or("Бот не подключён")?;
     bot.send(chat, &text, None, true).await.map(|_| ())
 }

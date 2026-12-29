@@ -106,6 +106,13 @@ pub trait JobsStore {
     fn student_lesson_rows(&self, _student_id: &str) -> Vec<String> {
         Vec::new()
     }
+    /// Привязанный чат родителя ученика для напоминаний об оплате —
+    /// Some((chat_id, lang)), когда чат есть и выключатель
+    /// `payremindToParent` включён. Напоминание тогда летит родителю,
+    /// владельцу — копия; None сохраняет старое поведение «текст владельцу».
+    fn pay_parent_chat(&self, _student_id: &str) -> Option<(i64, String)> {
+        None
+    }
 }
 
 /// Quiet hours: `from`/`to` are hours, equal bounds mean off. Handles both
@@ -284,6 +291,10 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                 let total = crate::payremind::render_amounts(&debt);
                 let count = debt.len() as i64;
                 let name = store.student_name(&rule.student_id).unwrap_or_default();
+                // Адресат: привязанный родитель с включённым выключателем
+                // получает текст, владелец — копию; без родителя — как раньше,
+                // готовый текст падает владельцу для ручной пересылки.
+                let parent = store.pay_parent_chat(&rule.student_id);
 
                 match rule.mode.as_str() {
                     "after_lesson" => {
@@ -304,6 +315,9 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                             }
                             if marked {
                                 let text = crate::payremind::render_template_html(&template, &name, &total, count);
+                                if let Some((pchat, _)) = &parent {
+                                    let _ = bot.send(*pchat, &text, None, true).await;
+                                }
                                 let _ = bot.send(chat, &text, None, true).await;
                             }
                         }
@@ -318,6 +332,9 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
                             let key = format!("payrem:{}:{}:{}", &rule.mode[..1], rule.student_id, local.date_naive().format("%Y%m%d"));
                             if store.sent_mark(&key)? {
                                 let text = crate::payremind::render_template_html(&template, &name, &total, count);
+                                if let Some((pchat, _)) = &parent {
+                                    let _ = bot.send(*pchat, &text, None, true).await;
+                                }
                                 let _ = bot.send(chat, &text, None, true).await;
                             }
                         }

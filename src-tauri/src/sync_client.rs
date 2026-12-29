@@ -357,6 +357,39 @@ pub async fn tg_chat_code(
     })
 }
 
+/// Привязан ли к ученику чат родителя. Любой сбой облака — None:
+/// вызывающий код тогда работает по-старому, локально.
+pub(crate) async fn parent_chat_linked(student_id: &str) -> bool {
+    let Ok(conn) = open_sync_conn() else { return false };
+    let resp: Result<ChatsResp, _> = cloud_call(
+        &Mutex::new(conn),
+        reqwest::Method::GET,
+        "/api/v1/chats",
+        None,
+    )
+    .await;
+    resp.map(|r| {
+        r.chats
+            .iter()
+            .any(|c| c.role == "parent" && c.student_id.as_deref() == Some(student_id))
+    })
+    .unwrap_or(false)
+}
+
+/// Ручное напоминание об оплате через облако: облачный бот шлёт текст
+/// родителю и копию владельцу (либо только владельцу — решает сервер).
+pub(crate) async fn cloud_send_remind(student_id: &str) -> Result<(), String> {
+    let conn = open_sync_conn()?;
+    let _: serde_json::Value = cloud_call(
+        &Mutex::new(conn),
+        reqwest::Method::POST,
+        "/api/v1/chats/remind",
+        Some(serde_json::json!({ "student_id": student_id })),
+    )
+    .await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn tg_chat_revoke(
     _state: tauri::State<'_, AppState>,
