@@ -4,11 +4,11 @@
 
 use chrono::{Duration, NaiveDate};
 use serde_json::json;
-use tutor_bot::messages::{MonthStats, stats_message,
-    actions_markup, day_actions_markup, day_message, debts_message, hw_confirmation,
-    after_done_markup, digest_homework_line, hw_due_markup, hw_text_markup, lesson_card, reminder_text, result_text,
-    review_confirmation, review_student_markup, review_text_markup, settings_markup,
-    week_message, DebtItem, LessonSnapshot,
+use tutor_bot::messages::{
+    actions_markup, after_done_markup, day_actions_markup, day_message, debts_message,
+    digest_homework_line, hw_confirmation, hw_due_markup, hw_text_markup, lesson_card,
+    reminder_text, result_text, review_confirmation, review_student_markup, review_text_markup,
+    settings_markup, stats_message, week_message, DebtItem, LessonSnapshot, MonthStats,
 };
 use tutor_bot::texts::{lang, T};
 use tutor_core::{expand, LessonRow, Occ};
@@ -22,34 +22,52 @@ fn t_ru() -> T {
 }
 
 /// (id, start_at, name, subject, dur, status, cost, currency, pay, link, rrule)
-type FixtureRow = (i64, &'static str, &'static str, &'static str, i64, &'static str, f64, &'static str, &'static str, Option<&'static str>, &'static str);
+type FixtureRow = (
+    i64,
+    &'static str,
+    &'static str,
+    &'static str,
+    i64,
+    &'static str,
+    f64,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    &'static str,
+);
 
 /// Real lessons rows → expanded via the actual series engine, filtered to
 /// the wanted local dates.
 fn occs_at(rows: &[FixtureRow], dates: &[&str]) -> Vec<Occ> {
     let lesson_rows: Vec<LessonRow> = rows
         .iter()
-        .map(|(id, start_at, name, subject, dur, status, cost, currency, pay, link, rrule)| {
-            LessonRow {
-                id: id.to_string(),
-                name: name.to_string(),
-                start: start_at.to_string(),
-                dur: *dur,
-                status: status.to_string(),
-                pay: pay.to_string(),
-                color: None,
-                rule: if rrule.is_empty() { None } else { Some(rrule.to_string()) },
-                parent: None,
-                idate: None,
-                subject: subject.to_string(),
-                link: link.map(|s| s.to_string()),
-                notes: None,
-                cost: *cost,
-                currency: currency.to_string(),
-                updated: "2024-10-01T00:00:00Z".to_string(),
-                created: "2024-10-01T00:00:00Z".to_string(),
-            }
-        })
+        .map(
+            |(id, start_at, name, subject, dur, status, cost, currency, pay, link, rrule)| {
+                LessonRow {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    start: start_at.to_string(),
+                    dur: *dur,
+                    status: status.to_string(),
+                    pay: pay.to_string(),
+                    color: None,
+                    rule: if rrule.is_empty() {
+                        None
+                    } else {
+                        Some(rrule.to_string())
+                    },
+                    parent: None,
+                    idate: None,
+                    subject: subject.to_string(),
+                    link: link.map(|s| s.to_string()),
+                    notes: None,
+                    cost: *cost,
+                    currency: currency.to_string(),
+                    updated: "2024-10-01T00:00:00Z".to_string(),
+                    created: "2024-10-01T00:00:00Z".to_string(),
+                }
+            },
+        )
         .collect();
     let all = expand(
         &lesson_rows,
@@ -61,7 +79,9 @@ fn occs_at(rows: &[FixtureRow], dates: &[&str]) -> Vec<Occ> {
         .into_iter()
         .filter(|o| {
             let local = o.start_utc.with_timezone(&tz()).date_naive();
-            dates.iter().any(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap() == local)
+            dates
+                .iter()
+                .any(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap() == local)
         })
         .collect();
     out.sort_by_key(|o| o.start_utc);
@@ -71,8 +91,32 @@ fn occs_at(rows: &[FixtureRow], dates: &[&str]) -> Vec<Occ> {
 fn oct30_lessons() -> Vec<Occ> {
     occs_at(
         &[
-            (1, "2024-10-30T07:00:00Z", "Иван", "Математика", 90, "scheduled", 30.0, "BYN", "unpaid", Some("https://zoom.us/j/123"), ""),
-            (2, "2024-10-30T09:30:00Z", "Мария", "Английский", 60, "scheduled", 25.0, "BYN", "paid", None, ""),
+            (
+                1,
+                "2024-10-30T07:00:00Z",
+                "Иван",
+                "Математика",
+                90,
+                "scheduled",
+                30.0,
+                "BYN",
+                "unpaid",
+                Some("https://zoom.us/j/123"),
+                "",
+            ),
+            (
+                2,
+                "2024-10-30T09:30:00Z",
+                "Мария",
+                "Английский",
+                60,
+                "scheduled",
+                25.0,
+                "BYN",
+                "paid",
+                None,
+                "",
+            ),
         ],
         &["2024-10-30"],
     )
@@ -107,9 +151,45 @@ fn golden_day_message() {
 fn golden_week_message() {
     let t = t_ru();
     let lessons = [
-        (1, "2024-10-30T07:00:00Z", "Иван", "Математика", 90, "scheduled", 30.0, "BYN", "unpaid", Some("https://zoom.us/j/123"), ""),
-        (2, "2024-10-30T09:30:00Z", "Мария", "Английский", 60, "scheduled", 25.0, "BYN", "paid", None, ""),
-        (3, "2024-11-01T12:00:00Z", "Пётр", "Физика", 60, "scheduled", 20.0, "BYN", "unpaid", None, ""),
+        (
+            1,
+            "2024-10-30T07:00:00Z",
+            "Иван",
+            "Математика",
+            90,
+            "scheduled",
+            30.0,
+            "BYN",
+            "unpaid",
+            Some("https://zoom.us/j/123"),
+            "",
+        ),
+        (
+            2,
+            "2024-10-30T09:30:00Z",
+            "Мария",
+            "Английский",
+            60,
+            "scheduled",
+            25.0,
+            "BYN",
+            "paid",
+            None,
+            "",
+        ),
+        (
+            3,
+            "2024-11-01T12:00:00Z",
+            "Пётр",
+            "Физика",
+            60,
+            "scheduled",
+            20.0,
+            "BYN",
+            "unpaid",
+            None,
+            "",
+        ),
     ];
     let monday = NaiveDate::from_ymd_opt(2024, 10, 28).unwrap();
     let mut all: Vec<Occ> = Vec::new();
@@ -127,8 +207,32 @@ fn golden_week_message() {
 fn golden_day_message_with_cancelled() {
     let t = t_ru();
     let lessons = [
-        (1, "2024-10-30T07:00:00Z", "Иван", "Математика", 90, "cancelled", 30.0, "BYN", "unpaid", Some("https://zoom.us/j/123"), ""),
-        (2, "2024-10-30T09:30:00Z", "Мария", "Английский", 60, "scheduled", 25.0, "BYN", "paid", None, ""),
+        (
+            1,
+            "2024-10-30T07:00:00Z",
+            "Иван",
+            "Математика",
+            90,
+            "cancelled",
+            30.0,
+            "BYN",
+            "unpaid",
+            Some("https://zoom.us/j/123"),
+            "",
+        ),
+        (
+            2,
+            "2024-10-30T09:30:00Z",
+            "Мария",
+            "Английский",
+            60,
+            "scheduled",
+            25.0,
+            "BYN",
+            "paid",
+            None,
+            "",
+        ),
     ];
     let occs = occs_at(&lessons, &["2024-10-30"]);
     let d = NaiveDate::from_ymd_opt(2024, 10, 30).unwrap();
@@ -141,10 +245,34 @@ fn golden_day_message_with_cancelled() {
 fn golden_debts_message() {
     let t = t_ru();
     let items = vec![
-        DebtItem { student_name: "Иван".into(), cost: 30.0, currency: "BYN".into(), ref_id: 1, day_label: "28.10".into() },
-        DebtItem { student_name: "Иван".into(), cost: 20.0, currency: "BYN".into(), ref_id: 2, day_label: "30.10".into() },
-        DebtItem { student_name: "Мария".into(), cost: 25.0, currency: "BYN".into(), ref_id: 3, day_label: "30.10".into() },
-        DebtItem { student_name: "Пётр".into(), cost: 15.0, currency: "BYN".into(), ref_id: 4, day_label: "29.10".into() },
+        DebtItem {
+            student_name: "Иван".into(),
+            cost: 30.0,
+            currency: "BYN".into(),
+            ref_id: 1,
+            day_label: "28.10".into(),
+        },
+        DebtItem {
+            student_name: "Иван".into(),
+            cost: 20.0,
+            currency: "BYN".into(),
+            ref_id: 2,
+            day_label: "30.10".into(),
+        },
+        DebtItem {
+            student_name: "Мария".into(),
+            cost: 25.0,
+            currency: "BYN".into(),
+            ref_id: 3,
+            day_label: "30.10".into(),
+        },
+        DebtItem {
+            student_name: "Пётр".into(),
+            cost: 15.0,
+            currency: "BYN".into(),
+            ref_id: 4,
+            day_label: "29.10".into(),
+        },
     ];
     let got = debts_message(&t, &items);
     let expected = "<b>💸 Должники</b>\n\n<b>Иван</b>\n<pre>\n 2 занятия  50 BYN</pre>\n<b>Итого: 50 BYN</b>\n\n<b>Мария</b>\n<pre>\n 1 занятие  25 BYN</pre>\n<b>Итого: 25 BYN</b>\n\n<b>Пётр</b>\n<pre>\n 1 занятие  15 BYN</pre>\n<b>Итого: 15 BYN</b>\n\n<b>Всего: 90 BYN</b>";
@@ -155,7 +283,10 @@ fn golden_debts_message() {
 fn golden_settings_markup() {
     let t = t_ru();
     let offsets = vec![30, 60];
-    let fields: Vec<String> = ["student", "time", "subject"].iter().map(|s| s.to_string()).collect();
+    let fields: Vec<String> = ["student", "time", "subject"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let got = settings_markup(&t, &offsets, &fields);
     let expected = json!({
         "inline_keyboard": [
@@ -265,14 +396,21 @@ fn golden_day_actions_markup_content() {
     let markup = day_actions_markup(&occs, tz(), |_| {
         n += 1;
         n
-    }).unwrap();
+    })
+    .unwrap();
     let rows = markup["inline_keyboard"].as_array().unwrap();
     // Один чистый ряд на занятие: кнопка открывает карточку («v»).
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0][0]["text"], json!("⚡ 10:00 · Иван"));
-    assert_eq!(rows[0][0]["callback_data"], json!(r#"{"a":"v","r":1,"k":"d"}"#));
+    assert_eq!(
+        rows[0][0]["callback_data"],
+        json!(r#"{"a":"v","r":1,"k":"d"}"#)
+    );
     assert_eq!(rows[1][0]["text"], json!("⚡ 12:30 · Мария"));
-    assert_eq!(rows[1][0]["callback_data"], json!(r#"{"a":"v","r":2,"k":"d"}"#));
+    assert_eq!(
+        rows[1][0]["callback_data"],
+        json!(r#"{"a":"v","r":2,"k":"d"}"#)
+    );
     assert_eq!(rows[0].as_array().unwrap().len(), 1);
 }
 
@@ -281,14 +419,29 @@ fn golden_debts_markup_clickable() {
     use tutor_bot::messages::debts_markup;
     let t = t_ru();
     let items = vec![
-        DebtItem { student_name: "Иван".into(), cost: 30.0, currency: "BYN".into(), ref_id: 1, day_label: "28.10".into() },
-        DebtItem { student_name: "Мария".into(), cost: 25.0, currency: "USD".into(), ref_id: 2, day_label: "30.10".into() },
+        DebtItem {
+            student_name: "Иван".into(),
+            cost: 30.0,
+            currency: "BYN".into(),
+            ref_id: 1,
+            day_label: "28.10".into(),
+        },
+        DebtItem {
+            student_name: "Мария".into(),
+            cost: 25.0,
+            currency: "USD".into(),
+            ref_id: 2,
+            day_label: "30.10".into(),
+        },
     ];
     let got = debts_markup(&t, &items).unwrap();
     let rows = got["inline_keyboard"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0][0]["text"], json!("💰 28.10 · Иван · 30 BYN"));
-    assert_eq!(rows[0][0]["callback_data"], json!(r#"{"a":"p","r":1,"k":"b"}"#));
+    assert_eq!(
+        rows[0][0]["callback_data"],
+        json!(r#"{"a":"p","r":1,"k":"b"}"#)
+    );
     assert_eq!(rows[1][0]["text"], json!("💰 30.10 · Мария · 25 USD"));
     assert!(debts_markup(&t, &[]).is_none());
 }
@@ -302,7 +455,10 @@ fn golden_result_text() {
         subject: "Математика".to_string(),
     };
     let got = result_text(&t, "Иван", "completed", Some(&lesson), tz());
-    assert_eq!(got, "<b>✅ Проведено</b>\n<code>10:00–11:30</code> · <b>Иван</b>\nМатематика");
+    assert_eq!(
+        got,
+        "<b>✅ Проведено</b>\n<code>10:00–11:30</code> · <b>Иван</b>\nМатематика"
+    );
     // Without lesson data (row missing): name-only fallback.
     let got = result_text(&t, "Иван", "completed", None, tz());
     assert_eq!(got, "<b>✅ Проведено</b>\n<b>Иван</b>");
@@ -428,7 +584,10 @@ fn golden_review_confirmation_escapes_user_text() {
 fn digest_line_only_when_count_positive() {
     let t = t_ru();
     assert_eq!(digest_homework_line(&t, 0), None);
-    assert_eq!(digest_homework_line(&t, 3), Some("📋 домашек к проверке сегодня: 3".to_string()));
+    assert_eq!(
+        digest_homework_line(&t, 3),
+        Some("📋 домашек к проверке сегодня: 3".to_string())
+    );
 }
 
 #[test]
@@ -449,7 +608,13 @@ fn golden_stats_message() {
     assert!(got.contains("Впереди до конца месяца: 160 BYN"), "{got}");
     assert!(got.contains("Живой долг: 90 BYN + 50 USD"), "{got}");
 
-    let empty = MonthStats { done: 0, students: 0, earned: vec![], expected: vec![], debt: vec![] };
+    let empty = MonthStats {
+        done: 0,
+        students: 0,
+        earned: vec![],
+        expected: vec![],
+        debt: vec![],
+    };
     assert!(stats_message(&t, "октябрь", &empty).contains("разворачивается"));
 }
 
@@ -469,4 +634,18 @@ fn golden_evening_unmarked_chase() {
     let early = "2024-10-30T08:00:00Z".parse().unwrap();
     assert_eq!(unmarked_count(&occs, early), 0);
     assert!(!evening_summary(&t, &occs, &fields(), early).contains("Без отметки"));
+}
+
+// Регрессия: rewrite_keyboard не должен мутировать reply-клавиатуру.
+// serde_json IndexMut вставляет Null для отсутствующего ключа — из-за этого
+// в payload просачивался "inline_keyboard": null и Telegram отвечал 400.
+#[test]
+fn rewrite_keyboard_leaves_reply_keyboard_untouched() {
+    let t = tutor_bot::messages::texts_for(Some("ru".into()));
+    let kb = tutor_bot::messages::reply_keyboard(&t);
+    let before = kb.clone();
+    let mut m = kb;
+    tutor_bot::api::rewrite_keyboard(&mut m);
+    assert_eq!(m, before, "reply keyboard must pass through unchanged");
+    assert!(m.get("inline_keyboard").is_none());
 }

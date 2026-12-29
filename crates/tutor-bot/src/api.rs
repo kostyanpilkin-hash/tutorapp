@@ -67,7 +67,10 @@ fn compact_cb(data: &str) -> String {
     if let Some(k) = v["k"].as_str() {
         parts.push(format!("k:{k}"));
     }
-    let vv = v["v"].as_str().map(String::from).or_else(|| v["v"].as_i64().map(|n| n.to_string()));
+    let vv = v["v"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| v["v"].as_i64().map(|n| n.to_string()));
     if let Some(vv) = vv {
         parts.push(format!("v:{vv}"));
     }
@@ -79,12 +82,20 @@ fn compact_cb(data: &str) -> String {
 }
 
 /// Re-encodes every callback_data in an inline keyboard in place.
-fn rewrite_keyboard(m: &mut Value) {
-    let Some(rows) = m["inline_keyboard"].as_array_mut() else {
+/// ВАЖНО: `m["inline_keyboard"]` через IndexMut вставил бы Null при
+/// отсутствии ключа (serde_json), и Telegram отвечал бы 400 «inline_keyboard
+/// must be of type Array» — так умирала reply-клавиатура. Только `get_mut`.
+pub fn rewrite_keyboard(m: &mut Value) {
+    let Some(rows) = m
+        .get_mut("inline_keyboard")
+        .and_then(|v| v.as_array_mut())
+    else {
         return;
     };
     for row in rows.iter_mut() {
-        let Some(btns) = row.as_array_mut() else { continue };
+        let Some(btns) = row.as_array_mut() else {
+            continue;
+        };
         for b in btns.iter_mut() {
             if let Some(data) = b["callback_data"].as_str() {
                 let new = compact_cb(data);
@@ -107,17 +118,29 @@ impl Bot {
         }
     }
 
-    async fn call<T: for<'de> Deserialize<'de>>(&self, method: &str, body: Value) -> Result<T, String> {
+    async fn call<T: for<'de> Deserialize<'de>>(
+        &self,
+        method: &str,
+        body: Value,
+    ) -> Result<T, String> {
         if method != "getUpdates" {
             crate::harness_capture(method, &body);
         }
         let url = format!("https://api.telegram.org/bot{}/{}", self.token, method);
-        let resp = self.http.post(url).json(&body).send().await.map_err(|e| e.to_string())?;
+        let resp = self
+            .http
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
         let parsed: Resp<T> = resp.json().await.map_err(|e| e.to_string())?;
         if parsed.ok {
             parsed.result.ok_or_else(|| "empty result".to_string())
         } else {
-            Err(parsed.description.unwrap_or_else(|| "telegram error".into()))
+            Err(parsed
+                .description
+                .unwrap_or_else(|| "telegram error".into()))
         }
     }
 
@@ -134,7 +157,13 @@ impl Bot {
     }
 
     /// Sends HTML-formatted text. `reply_markup` may be a reply keyboard or inline keyboard.
-    pub async fn send(&self, chat_id: i64, text: &str, reply_markup: Option<Value>, silent: bool) -> Result<Message, String> {
+    pub async fn send(
+        &self,
+        chat_id: i64,
+        text: &str,
+        reply_markup: Option<Value>,
+        silent: bool,
+    ) -> Result<Message, String> {
         let mut reply_markup = reply_markup;
         if let Some(m) = reply_markup.as_mut() {
             rewrite_keyboard(m);
@@ -175,7 +204,13 @@ impl Bot {
         self.call("sendMessage", body).await
     }
 
-    pub async fn edit_text(&self, chat_id: i64, message_id: i64, text: &str, reply_markup: Option<Value>) -> Result<Value, String> {
+    pub async fn edit_text(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+        text: &str,
+        reply_markup: Option<Value>,
+    ) -> Result<Value, String> {
         let mut reply_markup = reply_markup;
         if let Some(m) = reply_markup.as_mut() {
             rewrite_keyboard(m);
@@ -213,7 +248,12 @@ impl Bot {
         self.call("editMessageText", body).await
     }
 
-    pub async fn edit_markup(&self, chat_id: i64, message_id: i64, reply_markup: Option<Value>) -> Result<Value, String> {
+    pub async fn edit_markup(
+        &self,
+        chat_id: i64,
+        message_id: i64,
+        reply_markup: Option<Value>,
+    ) -> Result<Value, String> {
         let mut reply_markup = reply_markup;
         if let Some(m) = reply_markup.as_mut() {
             rewrite_keyboard(m);
@@ -232,8 +272,12 @@ impl Bot {
     }
 
     pub async fn set_commands(&self, commands: &[(&str, &str)]) -> Result<bool, String> {
-        let list: Vec<Value> = commands.iter().map(|(c, d)| json!({ "command": c, "description": d })).collect();
-        self.call("setMyCommands", json!({ "commands": list })).await
+        let list: Vec<Value> = commands
+            .iter()
+            .map(|(c, d)| json!({ "command": c, "description": d }))
+            .collect();
+        self.call("setMyCommands", json!({ "commands": list }))
+            .await
     }
 }
 
