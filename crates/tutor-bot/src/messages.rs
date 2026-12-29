@@ -749,3 +749,54 @@ pub fn reminder_text(t: &T, o: &Occ, tz: chrono_tz::Tz, fields: &[String], minut
         lesson_card(t, o, tz, fields),
     )
 }
+
+/// Строка домашки для семейного контура (ученик и родитель).
+pub struct FamHw {
+    pub id: String,
+    pub text: String,
+    /// Короткая дата срока (dd.mm) или None.
+    pub due: Option<String>,
+    /// Ученик уже отметил «выполнил».
+    pub done: bool,
+    /// Результат проверки репетитора (not_done|partial|with_errors|done).
+    pub result: Option<String>,
+}
+
+/// «📚 Домашка»: активные задания со сроками и кнопками «✅ Выполнил»
+/// (callback `fam:hw:done:<id>`), под ними — проверенные с результатом.
+/// Родитель видит тот же текст, но без кнопок — отмечает ученик.
+pub fn fam_hw_message(t: &T, items: &[FamHw], can_mark: bool) -> (String, Option<Value>) {
+    if items.is_empty() {
+        return (t.fam_hw_empty().to_string(), None);
+    }
+    let mut s = format!("<b>{}</b>\n", t.fam_hw_title());
+    let mut rows: Vec<Value> = Vec::new();
+    for (i, hw) in items.iter().enumerate() {
+        s.push_str(&format!("{}. {}", i + 1, hw.text));
+        if let Some(d) = &hw.due {
+            s.push_str(&format!("  · {}", t.fam_hw_due(d)));
+        }
+        if let Some(r) = &hw.result {
+            let label = t.fam_hw_result(r);
+            if !label.is_empty() {
+                s.push_str(&format!("\n   {} {}", t.fam_hw_checked(), label));
+            }
+        } else if hw.done {
+            s.push_str(&format!("\n   {}", t.fam_hw_marked()));
+        }
+        s.push('\n');
+        if can_mark && !hw.done && hw.result.is_none() {
+            let short: String = hw.text.chars().take(24).collect();
+            rows.push(json!([{
+                "text": format!("{} {}", t.fam_hw_done_btn(), short),
+                "callback_data": format!("fam:hw:done:{}", hw.id),
+            }]));
+        }
+    }
+    let markup = if rows.is_empty() {
+        None
+    } else {
+        Some(json!({ "inline_keyboard": rows }))
+    };
+    (s, markup)
+}

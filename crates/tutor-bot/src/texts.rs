@@ -34,6 +34,29 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    pub fn fam_hw_title(&self) -> &'static str { self.s("📚 Домашка", "📚 Homework", "📚 Хатка") }
+    pub fn fam_hw_empty(&self) -> &'static str { self.s("Домашки нет — отдыхай 🎉", "No homework — enjoy 🎉", "Хаткі няма — адпачывай 🎉") }
+    pub fn fam_hw_due(&self, date: &str) -> String { match self.0 { L::Ru => format!("срок: {date}"), L::En => format!("due: {date}"), L::Be => format!("тэрмін: {date}") } }
+    pub fn fam_hw_done_btn(&self) -> &'static str { self.s("✅ Выполнил", "✅ Done", "✅ Зроблена") }
+    pub fn fam_hw_marked(&self) -> &'static str { self.s("✓ выполнено — жди проверки", "✓ done — awaiting check", "✓ зроблена — чакай праверкі") }
+    pub fn fam_hw_checked(&self) -> &'static str { self.s("проверено:", "checked:", "праверана:") }
+    pub fn fam_hw_result(&self, result: &str) -> &'static str {
+        match result {
+            "done" => self.s("принято ✅", "accepted ✅", "прынята ✅"),
+            "partial" => self.s("частично ◐", "partial ◐", "часткова ◐"),
+            "with_errors" => self.s("с ошибками ⚠️", "with errors ⚠️", "з памылкамі ⚠️"),
+            "not_done" => self.s("не сделано ❌", "not done ❌", "не зроблена ❌"),
+            _ => "",
+        }
+    }
+    pub fn fam_hw_already(&self) -> &'static str { self.s("Уже отмечено 👍", "Already marked 👍", "Ужо адзначана 👍") }
+    pub fn fam_hw_done_notify(&self, name: &str, text: &str) -> String {
+        match self.0 {
+            L::Ru => format!("{name} отметил(а) домашку выполненной: {text}"),
+            L::En => format!("{name} marked homework as done: {text}"),
+            L::Be => format!("{name} адзначыў(ла) хатку зробленай: {text}"),
+        }
+    }
     pub fn fam_schedule_title(&self) -> &'static str { self.s("📅 Ближайшие занятия", "📅 Upcoming lessons", "📅 Найбліжэйшыя заняткі") }
     pub fn fam_no_lessons(&self) -> &'static str { self.s("Пока занятий нет 🎉", "No lessons yet 🎉", "Пакуль заняткаў няма 🎉") }
     pub fn fam_soon(&self) -> &'static str { self.s("Эта кнопка скоро заработает 🙂", "This button is coming soon 🙂", "Гэтая кнопка хутка запрацуе 🙂") }
