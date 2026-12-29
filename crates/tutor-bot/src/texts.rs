@@ -34,6 +34,8 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    /// Ответ на любой текст/команду, которой в семейном меню нет.
+    pub fn fam_fallback(&self) -> &'static str { self.s("Я понимаю только кнопки меню внизу экрана 👇", "I only understand the menu buttons at the bottom 👇", "Я разумею толькі кнопкі меню ўнізе экрана 👇") }
     /// «по вторникам и четвергам» — список BYDAY-кодов в разговорной форме.
     pub fn fam_days_phrase(&self, codes: &[String]) -> String {
         let name = |c: &str| -> String {
@@ -345,9 +347,9 @@ impl T {
     pub fn st_debt(&self) -> &'static str { self.s("Живой долг", "Live debt", "Жывы доўг") }
     pub fn st_empty(&self) -> &'static str { self.s("Месяц только разворачивается — цифры появятся после первых занятий.", "The month is just unfolding — numbers will appear after the first lessons.", "Месяц толькі разгортваецца — лічбы з'явяцца пасля першых заняткаў.") }
 
-    pub fn role_student_soon(&self) -> &'static str { self.s("Кабинет ученика привязан ✅ Расписание и домашка появятся здесь скоро.", "Student cabinet linked ✅ Schedule and homework are coming soon.", "Кабінет вучня прывязаны ✅ Расклад і хатнія заданні з'явяцца тут хутка.") }
-    pub fn role_parent_soon(&self) -> &'static str { self.s("Кабинет родителя привязан ✅ Уведомления и итоги появятся здесь скоро.", "Parent cabinet linked ✅ Notifications and summaries are coming soon.", "Кабінет бацькі прывязаны ✅ Апавяшчэнні і вынікі з'явяцца тут хутка.") }
-    pub fn role_soon(&self) -> &'static str { self.s("Чат привязан ✅ Функции этой роли появятся скоро.", "Chat linked ✅ This role's features are coming soon.", "Чат прывязаны ✅ Функцыі гэтай ролі з'явяцца хутка.") }
+    pub fn role_student_soon(&self) -> &'static str { self.s("Кабинет ученика привязан ✅", "Student cabinet linked ✅", "Кабінет вучня прывязаны ✅") }
+    pub fn role_parent_soon(&self) -> &'static str { self.s("Кабинет родителя привязан ✅", "Parent cabinet linked ✅", "Кабінет бацькі прывязаны ✅") }
+    pub fn role_soon(&self) -> &'static str { self.s("Чат привязан ✅", "Chat linked ✅", "Чат прывязаны ✅") }
 
     pub fn stats_left(&self, n: usize) -> String {
         match self.0 {

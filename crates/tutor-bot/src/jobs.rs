@@ -145,10 +145,16 @@ pub fn due_reminders<'a>(occs: &'a [Occ], offsets: &[i64], now: chrono::DateTime
     let mut out = Vec::new();
     for o in occs {
         if o.status != "scheduled" { continue; }
+        // Протухшие catch-up: занятие создано позже момента напоминания —
+        // тогда remind_at давно в прошлом, а текст «через сутки» врёт.
+        // Правило: напоминание, опоздавшее больше чем на половину своего
+        // оффсета, протухло и молчит. Вовремя (опоздание ≈ тик) — всегда
+        // честно, поэтому штатная работа не меняется.
         for m in offsets {
             let remind_at = o.start_utc - Duration::minutes(*m);
             if now < remind_at { continue; }
             if o.start_utc - now < Duration::minutes(5) { continue; }
+            if now - remind_at > Duration::minutes(*m / 2) { continue; }
             out.push((o, *m));
         }
     }
@@ -430,6 +436,50 @@ mod tests {
         assert_eq!(in_minsk[0].start_utc, Utc.with_ymd_and_hms(2024, 10, 28, 21, 30, 0).unwrap());
         assert_eq!(in_utc[0].start_utc, Utc.with_ymd_and_hms(2024, 10, 29, 21, 30, 0).unwrap());
         assert_eq!(in_minsk[0].start_utc.with_timezone(&minsk).date_naive().to_string(), "2024-10-29");
+    }
+
+    /// Протухший catch-up: занятие создано за 16 минут до начала — моменты
+    /// «за 24 ч / 2 ч / 1 ч» давно в прошлом. Стрелять «Занятие через сутки»
+    /// враньё: напоминание, опоздавшее больше чем на половину оффсета, молчит.
+    /// Свежий «за 15 мин» доживёт до своего момента и выстрелит вовремя.
+    #[test]
+    fn stale_catchup_is_suppressed() {
+        let rows = vec![series_row("2024-10-28T16:00:00Z", "")];
+        let day = chrono::NaiveDate::from_ymd_opt(2024, 10, 28).unwrap();
+        let occs = expand(&rows, chrono_tz::UTC, day, day);
+        assert_eq!(occs.len(), 1);
+        let offs = [1440, 120, 60, 15];
+        // За 16 минут до начала (15:44 UTC): большие оффсеты протухли,
+        // 15-минутный ещё впереди — дуэпов нет вообще.
+        let now = Utc.with_ymd_and_hms(2024, 10, 28, 15, 44, 0).unwrap();
+        assert!(due_reminders(&occs, &offs, now).is_empty());
+        // За 10 минут: 15-минутный опоздал на 5 минут — свежий, стреляет один.
+        let now = Utc.with_ymd_and_hms(2024, 10, 28, 15, 50, 0).unwrap();
+        let due = due_reminders(&occs, &offs, now);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].1, 15);
+    }
+
+    /// Штатная работа не тронута: напоминание в свой момент (и с опозданием
+    /// до половины оффсета) стреляет всегда, даже когда меньшие впереди.
+    #[test]
+    fn on_time_reminder_never_suppressed() {
+        let rows = vec![series_row("2024-10-28T16:00:00Z", "")];
+        let day = chrono::NaiveDate::from_ymd_opt(2024, 10, 28).unwrap();
+        let occs = expand(&rows, chrono_tz::UTC, day, day);
+        let offs = [1440, 120, 60, 15];
+        // Ровно за сутки — меньшие оффсеты все впереди, но 24ч стреляет.
+        let now = Utc.with_ymd_and_hms(2024, 10, 27, 16, 0, 30).unwrap();
+        let due = due_reminders(&occs, &offs, now);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].1, 1440);
+        // Опоздание на полчаса для суточного — ещё свежее (720 мин запаса).
+        let now = Utc.with_ymd_and_hms(2024, 10, 27, 16, 30, 0).unwrap();
+        assert_eq!(due_reminders(&occs, &offs, now).len(), 1);
+        // Ровно за час — часовой стреляет, большие уже помечены своими ключами.
+        let now = Utc.with_ymd_and_hms(2024, 10, 28, 15, 0, 30).unwrap();
+        let due = due_reminders(&occs, &offs, now);
+        assert!(due.iter().any(|(_, m)| *m == 60));
     }
 
     #[test]
