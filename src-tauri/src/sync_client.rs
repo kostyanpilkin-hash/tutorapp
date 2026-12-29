@@ -195,6 +195,19 @@ mod tests {
     }
 
     #[test]
+    fn cloud_base_strips_api_v1_suffix() {
+        assert_eq!(
+            cloud_base("https://host.example/api/v1"),
+            "https://host.example"
+        );
+        assert_eq!(
+            cloud_base("https://host.example/api/v1/"),
+            "https://host.example"
+        );
+        assert_eq!(cloud_base("https://host.example"), "https://host.example");
+    }
+
+    #[test]
     fn status_reflects_meta_and_unseen() {
         let c = conn();
         let s = read_status(&c).unwrap();
@@ -281,6 +294,14 @@ fn cloud_client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// host_url может заканчиваться на `/api/v1` (sync-клиент лепит `/push`
+/// прямо к нему) — для чатовых вызовов суффикс убираем, чтобы не было
+/// двойного `/api/v1/api/v1/...`.
+fn cloud_base(url: &str) -> &str {
+    let u = url.trim_end_matches('/');
+    u.strip_suffix("/api/v1").unwrap_or(u)
+}
+
 async fn cloud_call<T: serde::de::DeserializeOwned>(
     conn: &Mutex<Connection>,
     method: reqwest::Method,
@@ -292,7 +313,7 @@ async fn cloud_call<T: serde::de::DeserializeOwned>(
         cloud_creds(&c)?
     };
     let mut req = cloud_client()?
-        .request(method, format!("{url}{path}"))
+        .request(method, format!("{}{path}", cloud_base(&url)))
         .bearer_auth(token);
     if let Some(b) = body {
         req = req.json(&b);
@@ -360,7 +381,9 @@ pub async fn tg_chat_code(
 /// Привязан ли к ученику чат родителя. Любой сбой облака — None:
 /// вызывающий код тогда работает по-старому, локально.
 pub(crate) async fn parent_chat_linked(student_id: &str) -> bool {
-    let Ok(conn) = open_sync_conn() else { return false };
+    let Ok(conn) = open_sync_conn() else {
+        return false;
+    };
     let resp: Result<ChatsResp, _> = cloud_call(
         &Mutex::new(conn),
         reqwest::Method::GET,
