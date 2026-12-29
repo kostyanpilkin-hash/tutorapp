@@ -4,10 +4,9 @@ import { useTranslation } from "react-i18next";
 import { api, type TgChatEntry } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-// Ключи доступа к облачному боту: список привязанных чатов,
-// выдача одноразового кода ученику/родителю, отзыв.
+// Обзор привязанных к облачному боту чатов: роль, ученик, отключение.
+// Выдача кодов переехала в карточку ученика (блок «Бот»).
 // Работает только при настроенном облаке (host_url + device token).
 
 function useStudents() {
@@ -23,27 +22,11 @@ export function TgKeys() {
   const qc = useQueryClient();
   const students = useStudents();
   const chats = useChats();
-  const [role, setRole] = useState("student");
-  const [studentId, setStudentId] = useState<string>("");
-  const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const nameOf = (sid: string | null) =>
     sid ? (students.data?.find((s) => s.id === sid)?.name ?? sid) : null;
-
-  const issue = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.tgChatCode(role, studentId || null);
-      setCode(r.code);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const revoke = async (chatId: number) => {
     setBusy(true);
@@ -74,6 +57,10 @@ export function TgKeys() {
         <p className="text-xs text-muted-foreground">{t("settings.tgKeysUnavailable")}</p>
       )}
 
+      {chats.data && chats.data.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t("settings.tgKeysEmpty")}</p>
+      )}
+
       {chats.data && chats.data.length > 0 && (
         <div className="space-y-1">
           {chats.data.map((ch: TgChatEntry) => (
@@ -96,33 +83,6 @@ export function TgKeys() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 pt-1">
-        <Select value={role} onValueChange={setRole}>
-          <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="student">{t("settings.tgKeysRoleStudent")}</SelectItem>
-            <SelectItem value="parent">{t("settings.tgKeysRoleParent")}</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={studentId} onValueChange={setStudentId}>
-          <SelectTrigger className="w-44"><SelectValue placeholder={t("settings.tgKeysStudentPh")} /></SelectTrigger>
-          <SelectContent>
-            {(students.data ?? []).map((s) => (
-              <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void issue()}>
-          {t("settings.tgKeysIssue")}
-        </Button>
-      </div>
-
-      {code && (
-        <div className="rounded bg-muted px-3 py-2 text-sm">
-          {t("settings.tgKeysCode")}
-          <span className="ml-2 font-mono text-xl font-bold tracking-widest">{code}</span>
-        </div>
-      )}
       {error && <p className="text-xs text-red-500">{error}</p>}
     </div>
   );
