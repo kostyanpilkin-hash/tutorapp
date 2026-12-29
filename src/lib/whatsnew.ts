@@ -9,6 +9,20 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.3.4",
+    items: {
+      ru: [
+        "Окно «Что нового» больше не ругается при закрытии и не вылезает на каждом запуске — пометка «уже видели» теперь сохраняется.",
+      ],
+      en: [
+        "The «What's new» window no longer complains when closed and does not pop up on every launch — the «already seen» mark is now saved.",
+      ],
+      be: [
+        "Акно «Што новага» больш не лаецца пры закрыцці і не выскоквае пры кожным запуску — адзнака «ужо бачылі» цяпер захоўваецца.",
+      ],
+    },
+  },
+  {
     version: "0.3.3",
     items: {
       ru: [

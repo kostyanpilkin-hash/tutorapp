@@ -15,6 +15,7 @@ const PUBLIC_SETTINGS: &[&str] = &[
     "default_page",
     "default_currency",
     "onboarding_done",
+    "whatsnew_seen",
     "payment_details",
     "reminder_snooze",
     "message_templates",
@@ -145,6 +146,13 @@ mod tests {
             assert!(!map.contains_key(secret), "{secret} leaked to the UI");
         }
         assert!(!map.values().any(|v| v.contains("SECRET")));
+    }
+
+    #[test]
+    fn whatsnew_seen_is_writable() {
+        let c = conn();
+        set_public_setting(&c, "whatsnew_seen", "0.3.3").unwrap();
+        assert_eq!(public_settings(&c).unwrap().get("whatsnew_seen").map(|s| s.as_str()), Some("0.3.3"));
     }
 
     #[test]
