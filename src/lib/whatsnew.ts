@@ -9,6 +9,20 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.3.2",
+    items: {
+      ru: [
+        "Исправлена выдача приглашений: блок «Бот» в карточке ученика не показывался, а «Напомнить об оплате» отвечала ошибкой — приложение неверно собирало адрес облака. Теперь приглашения, статусы и напоминания работают.",
+      ],
+      en: [
+        "Fixed invitation issuing: the «Bot» block in the student card did not show up and «Remind about payment» failed with an error — the app built the cloud address incorrectly. Invites, statuses and reminders now work.",
+      ],
+      be: [
+        "Выправлена выдача запрашэнняў: блок «Бот» у картцы вучня не паказваўся, а «Нагадаць пра аплату» адказвала памылкай — прыкладанне няправільна збірала адрас воблака. Цяпер запрашэнні, статусы і нагадванні працуюць.",
+      ],
+    },
+  },
+  {
     version: "0.3.1",
     items: {
       ru: [
