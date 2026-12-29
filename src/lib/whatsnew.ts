@@ -9,6 +9,35 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.3.1",
+    items: {
+      ru: [
+        "Учеников и родителей теперь можно приглашать в бота прямо из карточки ученика: кнопка «Пригласить» выдаёт ссылку в Telegram, а ученик выбирает язык и получает своё меню — расписание, домашка с отметкой «Выполнил» и отзывы.",
+        "У родителя своё меню: расписание, домашка, отзывы и «Оплаты» — текущий долг или остаток предоплаченных занятий.",
+        "Напоминания о занятиях приходят и семье: у ученика и родителя свои чипы «за 24 ч / 2 ч / 1 ч / 15 мин» с полным отключением.",
+        "Бот сам сообщает семье об отменах и переносах: одиночные правки — отдельными сообщениями, переезд серии — одним подробным, пачки мелочей склеиваются в «N изменений».",
+        "Напоминание об оплате теперь улетает родителю напрямую, а вам приходит копия. В карточке ученика — выключатели уведомлений и оплат для каждой роли.",
+        "У отзыва появились четыре аудитории (только мне / ученику / родителю / всем) и восемь настроений вместо четырёх.",
+      ],
+      en: [
+        "Students and parents can now be invited to the bot right from the student card: the «Invite» button gives a Telegram link, and the student picks a language and gets their own menu — schedule, homework with a «Done» mark and reviews.",
+        "The parent gets their own menu: schedule, homework, reviews and «Payments» — current debt or the prepaid lessons balance.",
+        "Lesson reminders reach the family too: student and parent have their own «24h / 2h / 1h / 15min» chips with a full-off option.",
+        "The bot now tells the family about cancellations and reschedules itself: single edits come as separate messages, a series move as one detailed note, batches of small edits collapse into «N changes».",
+        "The payment reminder now flies straight to the parent while you get a copy. The student card has notification and payment switches for each role.",
+        "Reviews now have four audiences (only me / student / parent / everyone) and eight moods instead of four.",
+      ],
+      be: [
+        "Вучняў і бацькоў цяпер можна запрашаць у бота прама з карткі вучня: кнопка «Запрасіць» выдае спасылку ў Telegram, а вучань выбірае мову і атрымлівае сваё меню — расклад, хатняя заданне з адзнакай «Выканаў» і водгукі.",
+        "У бацькі сваё меню: расклад, хатняя заданне, водгукі і «Аплаты» — бягучы доўг або астатак аплачаных заняткаў.",
+        "Нагадванні пра заняткі прыходзяць і сям'і: у вучня і бацькі свае чыпы «за 24 г / 2 г / 1 г / 15 хв» з поўным адключэннем.",
+        "Бот сам паведамляе сям'і пра адмены і пераносы: адзіночныя правкі — асобнымі паведамленнямі, пераезд серыі — адным падрабязным, пачкі дробязі склейваюцца ў «N змяненняў».",
+        "Нагадванне пра аплату цяпер ляціць бацьку наўпрост, а вам прыходзіць копія. У картцы вучня — выключальнікі апавяшчэнняў і аплат для кожнай ролі.",
+        "У водгуку з'явіліся чатыры аўдыторыі (толькі мне / вучню / бацьку / усім) і восем настрояў замест чатырох.",
+      ],
+    },
+  },
+  {
     version: "0.3.0",
     items: {
       ru: [
