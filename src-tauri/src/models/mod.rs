@@ -278,7 +278,10 @@ pub struct LessonReview {
     pub mood: Option<String>,
     pub phrase: Option<String>,
     pub text: Option<String>,
+    /// Derived from `visibility` for old clients: student|all → true.
     pub visible_to_student: bool,
+    /// private|student|parent|all — кто из семьи видит отзыв.
+    pub visibility: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -293,7 +296,8 @@ pub struct ReviewInput {
     pub mood: Option<String>,
     pub phrase: Option<String>,
     pub text: Option<String>,
-    pub visible_to_student: bool,
+    /// private|student|parent|all; None → 'all'.
+    pub visibility: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

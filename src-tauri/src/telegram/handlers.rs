@@ -459,12 +459,12 @@ fn finish_review_wizard(conn: &Connection, session: &ReviewSession, text: &str) 
     // and visibility survive — the bot never asks about them.
     let existing = conn
         .query_row(
-            "SELECT mood, phrase, visible_to_student FROM lesson_reviews WHERE lesson_id = ?1 AND lesson_date = ?2 AND student_id = ?3 AND deleted_at IS NULL",
+            "SELECT mood, phrase, visibility FROM lesson_reviews WHERE lesson_id = ?1 AND lesson_date = ?2 AND student_id = ?3 AND deleted_at IS NULL",
             params![session.lesson_row_id, session.lesson_date, session.student_id],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)? != 0)),
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
         )
         .ok();
-    let (mood, phrase, visible) = existing.unwrap_or((None, None, true));
+    let (mood, phrase, visibility) = existing.unwrap_or((None, None, None));
     crate::commands::reviews::upsert_review(
         conn,
         &crate::models::ReviewInput {
@@ -474,7 +474,7 @@ fn finish_review_wizard(conn: &Connection, session: &ReviewSession, text: &str) 
             mood,
             phrase,
             text: Some(text.to_string()),
-            visible_to_student: visible,
+            visibility,
         },
     )?;
     rwizard_clear(conn);

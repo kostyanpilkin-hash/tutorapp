@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/queryKeys";
-import { MOODS, reviewIsEmpty } from "@/lib/review-utils";
+import { MOODS, VISIBILITIES, reviewIsEmpty, type Visibility } from "@/lib/review-utils";
 import { cn } from "@/lib/utils";
 import type { LessonReview } from "@/types/generated";
 
@@ -30,13 +30,13 @@ export function ReviewEditor({ lessonRowId, lessonDate, studentId, existing, onS
   const [mood, setMood] = useState<string | null>(null);
   const [phrase, setPhrase] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [visible, setVisible] = useState(true);
+  const [visibility, setVisibility] = useState<Visibility>("all");
 
   useEffect(() => {
     setMood(existing?.mood ?? null);
     setPhrase(existing?.phrase ?? null);
     setText(existing?.text ?? "");
-    setVisible(existing?.visibleToStudent ?? true);
+    setVisibility((existing?.visibility as Visibility) ?? "all");
   }, [existing]);
 
   const phrasesQuery = useQuery({
@@ -54,7 +54,7 @@ export function ReviewEditor({ lessonRowId, lessonDate, studentId, existing, onS
         mood,
         phrase: phrase?.trim() ? phrase : null,
         text: text.trim() ? text : null,
-        visibleToStudent: visible,
+        visibility,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["reviews"] });
@@ -121,15 +121,26 @@ export function ReviewEditor({ lessonRowId, lessonDate, studentId, existing, onS
         />
       </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={visible}
-          onChange={(e) => setVisible(e.target.checked)}
-          className="h-4 w-4 accent-primary"
-        />
-        <span className="text-muted-foreground">{visible ? t("reviews.visibleToStudent") : t("reviews.hiddenFromStudent")}</span>
-      </label>
+      <div className="space-y-1.5">
+        <Label>{t("reviews.visibilityLabel")}</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {VISIBILITIES.map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setVisibility(v)}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-sm transition-colors",
+                visibility === v
+                  ? "border-primary bg-primary/15 text-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t(`reviews.vis.${v}`)}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {save.isError && <p className="text-sm text-red-600 dark:text-red-400">{(save.error as Error).message}</p>}
 

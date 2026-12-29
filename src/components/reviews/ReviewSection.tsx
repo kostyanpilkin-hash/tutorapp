@@ -10,7 +10,16 @@ import { LinkifiedText } from "@/components/LinkifiedText";
 import { ReviewEditor } from "./ReviewEditor";
 import type { Lesson, LessonReview } from "@/types/generated";
 
-const MOOD_EMOJI: Record<string, string> = { fire: "🔥", ok: "🙂", tired: "😴", down: "😤" };
+const MOOD_EMOJI: Record<string, string> = {
+  fire: "🔥",
+  great: "😄",
+  good: "🙂",
+  ok: "😐",
+  tired: "😴",
+  hard: "😓",
+  down: "😤",
+  storm: "🌧️",
+};
 
 interface Props {
   lesson: Lesson;
@@ -98,8 +107,8 @@ export function ReviewCard({ review, onEdit, onDelete }: { review: LessonReview;
           {review.phrase && (
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{review.phrase}</span>
           )}
-          {!review.visibleToStudent && (
-            <span className="text-xs text-muted-foreground">· {t("reviews.hiddenFromStudent")}</span>
+          {review.visibility !== "all" && (
+            <span className="text-xs text-muted-foreground">· {t(`reviews.vis.${review.visibility}`)}</span>
           )}
         </div>
         {(onEdit || onDelete) && (

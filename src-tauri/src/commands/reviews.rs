@@ -11,9 +11,10 @@ use uuid::Uuid;
 
 const MAX_TEXT_LEN: usize = 2000;
 const MAX_PHRASE_LEN: usize = 100;
-const MOODS: [&str; 4] = ["fire", "ok", "tired", "down"];
+const MOODS: [&str; 8] = ["fire", "great", "good", "ok", "tired", "hard", "down", "storm"];
+const VISIBILITIES: [&str; 4] = ["private", "student", "parent", "all"];
 
-const REVIEW_SELECT: &str = "SELECT id, lesson_id, lesson_date, student_id, mood, phrase, text, visible_to_student, created_at, updated_at FROM lesson_reviews";
+const REVIEW_SELECT: &str = "SELECT id, lesson_id, lesson_date, student_id, mood, phrase, text, visible_to_student, visibility, created_at, updated_at FROM lesson_reviews";
 
 fn row_to_review(row: &Row) -> Result<LessonReview, rusqlite::Error> {
     Ok(LessonReview {
@@ -25,8 +26,9 @@ fn row_to_review(row: &Row) -> Result<LessonReview, rusqlite::Error> {
         phrase: row.get(5)?,
         text: row.get(6)?,
         visible_to_student: row.get::<_, i64>(7)? != 0,
-        created_at: row.get(8)?,
-        updated_at: row.get(9)?,
+        visibility: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
     })
 }
 
@@ -34,6 +36,13 @@ struct Clean {
     mood: Option<String>,
     phrase: Option<String>,
     text: Option<String>,
+    visibility: String,
+}
+
+/// Унаследованная колонка остаётся для старых клиентов: виден ученику,
+/// когда аудитория включает его.
+fn legacy_visible(visibility: &str) -> bool {
+    matches!(visibility, "student" | "all")
 }
 
 fn validate(input: &ReviewInput) -> Result<Clean, String> {
@@ -58,7 +67,17 @@ fn validate(input: &ReviewInput) -> Result<Clean, String> {
     if mood.is_none() && phrase.is_none() && text.is_none() {
         return Err("Пустой отзыв: заполните настроение, фразу или текст".into());
     }
-    Ok(Clean { mood, phrase, text })
+    let visibility = match input.visibility.as_deref().map(str::trim) {
+        None | Some("") => "all".to_string(),
+        Some(v) if VISIBILITIES.contains(&v) => v.to_string(),
+        Some(_) => return Err("Неизвестная видимость отзыва".into()),
+    };
+    Ok(Clean {
+        mood,
+        phrase,
+        text,
+        visibility,
+    })
 }
 
 fn get_review(conn: &Connection, id: &str) -> Result<LessonReview, String> {
@@ -83,8 +102,16 @@ pub(crate) fn upsert_review(conn: &Connection, input: &ReviewInput) -> Result<Le
     let id = match existing {
         Some(id) => {
             conn.execute(
-                "UPDATE lesson_reviews SET mood = ?1, phrase = ?2, text = ?3, visible_to_student = ?4, updated_at = ?5 WHERE id = ?6",
-                params![clean.mood, clean.phrase, clean.text, input.visible_to_student as i64, now, id],
+                "UPDATE lesson_reviews SET mood = ?1, phrase = ?2, text = ?3, visible_to_student = ?4, visibility = ?5, updated_at = ?6 WHERE id = ?7",
+                params![
+                    clean.mood,
+                    clean.phrase,
+                    clean.text,
+                    legacy_visible(&clean.visibility) as i64,
+                    clean.visibility,
+                    now,
+                    id
+                ],
             )
             .map_err(|e| e.to_string())?;
             id
@@ -92,9 +119,20 @@ pub(crate) fn upsert_review(conn: &Connection, input: &ReviewInput) -> Result<Le
         None => {
             let id = Uuid::new_v4().to_string();
             conn.execute(
-                "INSERT INTO lesson_reviews (id, lesson_id, lesson_date, student_id, mood, phrase, text, visible_to_student, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-                params![id, input.lesson_id, input.lesson_date, input.student_id, clean.mood, clean.phrase, clean.text, input.visible_to_student as i64, now],
+                "INSERT INTO lesson_reviews (id, lesson_id, lesson_date, student_id, mood, phrase, text, visible_to_student, visibility, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                params![
+                    id,
+                    input.lesson_id,
+                    input.lesson_date,
+                    input.student_id,
+                    clean.mood,
+                    clean.phrase,
+                    clean.text,
+                    legacy_visible(&clean.visibility) as i64,
+                    clean.visibility,
+                    now
+                ],
             )
             .map_err(|e| e.to_string())?;
             id
@@ -113,11 +151,13 @@ pub(crate) fn delete_review(conn: &Connection, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Легаси-переключатель (булев): виден/скрыт ↔ all/private. Держит обе
+/// колонки согласованными; тонкие состояния ставит upsert через visibility.
 pub(crate) fn set_review_visibility(conn: &Connection, id: &str, visible: bool) -> Result<(), String> {
     get_review(conn, id)?;
     conn.execute(
-        "UPDATE lesson_reviews SET visible_to_student = ?1, updated_at = ?2 WHERE id = ?3",
-        params![visible as i64, Utc::now().to_rfc3339(), id],
+        "UPDATE lesson_reviews SET visible_to_student = ?1, visibility = ?2, updated_at = ?3 WHERE id = ?4",
+        params![visible as i64, if visible { "all" } else { "private" }, Utc::now().to_rfc3339(), id],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -191,7 +231,7 @@ mod tests {
             mood: Some("fire".into()),
             phrase: None,
             text: None,
-            visible_to_student: true,
+            visibility: None,
         }
     }
 
@@ -260,6 +300,45 @@ mod tests {
         let r = upsert_review(&conn, &input()).unwrap();
         set_review_visibility(&conn, &r.id, false).unwrap();
         assert!(!get_review(&conn, &r.id).unwrap().visible_to_student);
+    }
+
+    #[test]
+    fn visibility_four_states() {
+        let conn = mem_db();
+        for (v, legacy_flag) in [
+            ("private", false),
+            ("student", true),
+            ("parent", false),
+            ("all", true),
+        ] {
+            let mut i = input();
+            i.visibility = Some(v.into());
+            let r = upsert_review(&conn, &i).unwrap();
+            assert_eq!(r.visibility, v);
+            assert_eq!(
+                r.visible_to_student, legacy_flag,
+                "legacy column derives from visibility"
+            );
+        }
+        let mut bad = input();
+        bad.visibility = Some("cousin".into());
+        assert!(upsert_review(&conn, &bad).is_err());
+        // нет значения — дефолт «всем», как прежний visible_to_student=1
+        let i2 = input();
+        assert_eq!(upsert_review(&conn, &i2).unwrap().visibility, "all");
+    }
+
+    #[test]
+    fn moods_extended_scale() {
+        let conn = mem_db();
+        for m in ["fire", "great", "good", "ok", "tired", "hard", "down", "storm"] {
+            let mut i = input();
+            i.mood = Some(m.into());
+            assert!(upsert_review(&conn, &i).is_ok(), "mood {m} must pass");
+        }
+        let mut bad = input();
+        bad.mood = Some("ecstatic".into());
+        assert!(upsert_review(&conn, &bad).is_err());
     }
 
     #[test]

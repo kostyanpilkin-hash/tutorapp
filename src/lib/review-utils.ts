@@ -3,8 +3,12 @@
  * and the fixed mood scale. Row id is the part before "::" in expanded
  * instance ids (`parent::ISO`), plain id for real rows.
  */
-export const MOODS = ["fire", "ok", "tired", "down"] as const;
+export const MOODS = ["fire", "great", "good", "ok", "tired", "hard", "down", "storm"] as const;
 export type Mood = (typeof MOODS)[number];
+
+/** Кто из семьи видит отзыв: private|student|parent|all. */
+export const VISIBILITIES = ["private", "student", "parent", "all"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
 
 export function lessonIdentity(lesson: { id: string; startAt: string }): {
   lessonRowId: string;

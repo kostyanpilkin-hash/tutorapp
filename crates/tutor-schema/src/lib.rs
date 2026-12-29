@@ -132,10 +132,11 @@ pub fn run(conn: &Connection) -> Result<(), String> {
             lesson_id TEXT NOT NULL,
             lesson_date TEXT NOT NULL,
             student_id TEXT NOT NULL REFERENCES students(id),
-            mood TEXT CHECK (mood IN ('fire','ok','tired','down')),
+            mood TEXT CHECK (mood IN ('fire','great','good','ok','tired','hard','down','storm')),
             phrase TEXT,
             text TEXT,
             visible_to_student INTEGER NOT NULL DEFAULT 1,
+            visibility TEXT NOT NULL DEFAULT 'all' CHECK (visibility IN ('private','student','parent','all')),
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             deleted_at TEXT
@@ -328,6 +329,8 @@ pub fn run(conn: &Connection) -> Result<(), String> {
 
     // Последней — миграция синхронизации: миграции данных выше остаются
     // нежурналированными естественно (триггеров ещё не было).
+    migrate_v5_reviews(conn)?;
+
     migrate_sync(conn)?;
 
     Ok(())
@@ -746,6 +749,60 @@ fn seed_outbox_if_needed(conn: &Connection) -> Result<(), String> {
     }
     conn.execute("INSERT INTO _sync_meta (key, value) VALUES ('outbox_seeded', '1')", [])
         .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// v5: пересоздание lesson_reviews — новый CHECK настроений (8 значений)
+/// и колонка visibility 4-х состояний. Таблица synced: версии и pk
+/// сохраняются, триггеры пересоздаются следующим шагом migrate_sync.
+/// Идемпотентно: работает только когда колонки visibility ещё нет.
+fn migrate_v5_reviews(conn: &Connection) -> Result<(), String> {
+    let has_col: bool = conn
+        .prepare("PRAGMA table_info(lesson_reviews)")
+        .map_err(|e| e.to_string())?
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .any(|name| name == "visibility");
+    if has_col {
+        return Ok(());
+    }
+    // До эпохи sync version могла ещё не существовать — добиваем её в
+    // старую таблицу, чтобы SELECT ниже её видел (ошибка «есть уже» ловится).
+    let _ = conn.execute(
+        "ALTER TABLE lesson_reviews ADD COLUMN version INTEGER NOT NULL DEFAULT 1",
+        [],
+    );
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute_batch(
+        "CREATE TABLE lesson_reviews_v5 (
+            id TEXT PRIMARY KEY,
+            lesson_id TEXT NOT NULL,
+            lesson_date TEXT NOT NULL,
+            student_id TEXT NOT NULL REFERENCES students(id),
+            mood TEXT CHECK (mood IN ('fire','great','good','ok','tired','hard','down','storm')),
+            phrase TEXT,
+            text TEXT,
+            visible_to_student INTEGER NOT NULL DEFAULT 1,
+            visibility TEXT NOT NULL DEFAULT 'all' CHECK (visibility IN ('private','student','parent','all')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            version INTEGER NOT NULL DEFAULT 1
+        );
+        INSERT INTO lesson_reviews_v5
+          SELECT id, lesson_id, lesson_date, student_id, mood, phrase, text,
+                 visible_to_student,
+                 CASE WHEN visible_to_student = 1 THEN 'all' ELSE 'private' END,
+                 created_at, updated_at, deleted_at, version
+          FROM lesson_reviews;
+        DROP TABLE lesson_reviews;
+        ALTER TABLE lesson_reviews_v5 RENAME TO lesson_reviews;
+        CREATE INDEX IF NOT EXISTS idx_lesson_reviews_student ON lesson_reviews(student_id, deleted_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_lesson_reviews_live_triple ON lesson_reviews(lesson_id, lesson_date, student_id) WHERE deleted_at IS NULL;",
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
 
