@@ -34,6 +34,10 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    pub fn fam_schedule_title(&self) -> &'static str { self.s("📅 Ближайшие занятия", "📅 Upcoming lessons", "📅 Найбліжэйшыя заняткі") }
+    pub fn fam_no_lessons(&self) -> &'static str { self.s("Пока занятий нет 🎉", "No lessons yet 🎉", "Пакуль заняткаў няма 🎉") }
+    pub fn fam_soon(&self) -> &'static str { self.s("Эта кнопка скоро заработает 🙂", "This button is coming soon 🙂", "Гэтая кнопка хутка запрацуе 🙂") }
+    pub fn fam_min(&self, n: i64) -> String { match self.0 { L::Ru => format!("{n} мин"), L::En => format!("{n} min"), L::Be => format!("{n} хв") } }
     pub fn m_schedule(&self) -> &'static str { self.s("📅 Расписание", "📅 Schedule", "📅 Расклад") }
     pub fn m_homework(&self) -> &'static str { self.s("📚 Домашка", "📚 Homework", "📚 Хатка") }
     pub fn m_reviews(&self) -> &'static str { self.s("⭐ Отзывы", "⭐ Reviews", "⭐ Водгукі") }

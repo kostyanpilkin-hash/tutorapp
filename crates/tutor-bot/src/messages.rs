@@ -406,6 +406,31 @@ fn pick3(t: &T, ru: &'static str, en: &'static str, be: &'static str) -> &'stati
     match t.0 { L::Ru => ru, L::En => en, L::Be => be }
 }
 
+/// Расписание для семейного контура: дата, время, длительность, ссылка
+/// на онлайн-урок. Цен и статусов оплаты здесь нет — и не будет.
+pub fn fam_schedule_message(t: &T, occs: &[Occ], tz: chrono_tz::Tz) -> String {
+    if occs.is_empty() {
+        return t.fam_no_lessons().to_string();
+    }
+    let mut s = format!("<b>{}</b>\n", t.fam_schedule_title());
+    for o in occs {
+        let local = o.start_utc.with_timezone(&tz);
+        s.push_str(&format!(
+            "• {} ({}) {} — {}\n",
+            local.format("%d.%m"),
+            weekday_name(t, local.date_naive()),
+            local.format("%H:%M"),
+            t.fam_min(o.duration_minutes),
+        ));
+        if let Some(link) = &o.link {
+            if !link.is_empty() {
+                s.push_str(&format!("   🔗 {link}\n"));
+            }
+        }
+    }
+    s
+}
+
 fn weekday_name(t: &T, d: NaiveDate) -> &'static str {
     let (ru, en, be) = match d.weekday() {
         chrono::Weekday::Mon => ("Пн", "Mon", "Пн"),
