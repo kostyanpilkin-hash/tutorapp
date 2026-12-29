@@ -195,6 +195,18 @@ mod tests {
     }
 
     #[test]
+    fn code_resp_accepts_iso_and_epoch_expiry() {
+        let iso: CodeResp = serde_json::from_str(
+            r#"{"code":"C1","expires_at":"2026-12-30T17:56:03.056Z","ok":true}"#,
+        )
+        .unwrap();
+        assert!(iso.expires_at > 0);
+        let num: CodeResp =
+            serde_json::from_str(r#"{"code":"C1","expires_at":1767198900,"ok":true}"#).unwrap();
+        assert_eq!(num.expires_at, 1767198900);
+    }
+
+    #[test]
     fn cloud_base_strips_api_v1_suffix() {
         assert_eq!(
             cloud_base("https://host.example/api/v1"),
@@ -348,7 +360,25 @@ pub async fn tg_chats(_state: tauri::State<'_, AppState>) -> Result<Vec<TgChatEn
 #[derive(serde::Deserialize)]
 struct CodeResp {
     code: String,
+    #[serde(deserialize_with = "de_epoch_secs")]
     expires_at: i64,
+}
+
+/// Облако отдаёт момент истечения ISO-строкой (`2026-12-30T17:56:03.056Z`),
+/// но на всякий случай принимаем и unix-секунды.
+fn de_epoch_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    use serde::de::Error;
+    use serde::Deserialize as _;
+    let v = serde_json::Value::deserialize(d)?;
+    match v {
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .ok_or_else(|| D::Error::custom("expires_at не число")),
+        serde_json::Value::String(s) => chrono::DateTime::parse_from_rfc3339(&s)
+            .map(|t| t.timestamp())
+            .map_err(|e| D::Error::custom(format!("expires_at не RFC3339: {e}"))),
+        _ => Err(D::Error::custom("expires_at не строка и не число")),
+    }
 }
 
 #[derive(serde::Serialize)]

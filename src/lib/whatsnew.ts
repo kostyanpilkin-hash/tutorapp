@@ -9,6 +9,20 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.3.3",
+    items: {
+      ru: [
+        "Починена выдача приглашений из карточки ученика: приложение не понимало формат срока жизни кода от облака. Кнопки «Пригласить ученика/родителя» теперь выдают ссылку.",
+      ],
+      en: [
+        "Fixed invitation issuing from the student card: the app did not understand the cloud's code-expiry format. «Invite student/parent» buttons now produce a link.",
+      ],
+      be: [
+        "Выправлена выдача запрашэнняў з карткі вучня: прыкладанне не разумела фармат тэрміну жыцця кода ад воблака. Кнопкі «Запрасіць вучня/бацьку» цяпер выдаюць спасылку.",
+      ],
+    },
+  },
+  {
     version: "0.3.2",
     items: {
       ru: [
