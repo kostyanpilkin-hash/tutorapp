@@ -9,6 +9,26 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    version: "0.3.5",
+    items: {
+      ru: [
+        "Бот больше не сходит с ума в чате ученика: команды вроде /today и /week теперь честно показывают расписание, а на непонятный текст бот вежливо отвечает «понимаю только кнопки меню» — вместо восьми одинаковых «Кабинет ученика привязан».",
+        "Напоминание «Занятие через сутки» больше не прилетает за 16 минут до начала: если занятие создано уже внутри окна напоминания, протухшее молчит — срабатывает ближайший честный.",
+        "Окно «Что нового» больше не ругается при закрытии и не вылезает на каждом запуске — пометка «уже видели» теперь сохраняется.",
+      ],
+      en: [
+        "The bot no longer goes crazy in the student chat: commands like /today and /week now honestly show the schedule, and unknown text gets a polite «I only understand the menu buttons» — instead of eight identical «Student cabinet linked».",
+        "The «Lesson in 24 hours» reminder no longer arrives 16 minutes before the start: if a lesson is created inside the reminder window, the stale one stays silent — the nearest honest one fires.",
+        "The «What's new» window no longer complains when closed and does not pop up on every launch — the «already seen» mark is now saved.",
+      ],
+      be: [
+        "Бот больш не вар'яціць у чаце вучня: каманды накшталт /today і /week цяпер сумленна паказваюць расклад, а на незразумелы тэкст бот ветліва адказвае «разумею толькі кнопкі меню» — замест васьмі аднолькавых «Кабінет вучня прывязаны».",
+        "Нагадванне «Занятак праз суткі» больш не прылятае за 16 хвілін да пачатку: калі занятак створаны ўжо ўнутры акна нагадвання, сапсаванае маўчыць — спрацоўвае бліжэйшы сумленны.",
+        "Акно «Што новага» больш не лаецца пры закрыцці і не выскоквае пры кожным запуску — адзнака «ужо бачылі» цяпер захоўваецца.",
+      ],
+    },
+  },
+  {
     version: "0.3.4",
     items: {
       ru: [
