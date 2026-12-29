@@ -40,6 +40,7 @@ import { useToastStore } from "@/stores/toastStore";
 import { Button } from "@/components/ui/button";
 import { LinkifiedText } from "@/components/LinkifiedText";
 import { HomeworkSection } from "@/components/homework/HomeworkSection";
+import { BotLinkSection } from "@/components/students/BotLinkSection";
 import { ReviewFeed } from "@/components/reviews/ReviewFeed";
 import { remindAboutPayment } from "@/components/finance/PaymentRemindDialog";
 import { PaymentRuleBlock } from "./PaymentRuleBlock";
@@ -651,6 +652,8 @@ export function StudentsPanel({ onOpenLesson, onCreateLesson, focusStudent }: Pr
                 <LinkifiedText text={selected.notes} />
               </div>
             )}
+
+            <BotLinkSection studentId={selected.id} />
 
             <HomeworkSection studentId={selected.id} />
 

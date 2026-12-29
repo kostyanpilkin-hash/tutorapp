@@ -291,8 +291,8 @@ pub struct LessonReview {
 #[ts(export, export_to = "../../src/types/bindings/")]
 pub struct FamilyBotCfg {
     /// Оффсеты напоминаний в минутах из {1440,120,60,15}; пусто — выключено.
-    pub remind_student: Vec<i64>,
-    pub remind_parent: Vec<i64>,
+    pub remind_student: Vec<i32>,
+    pub remind_parent: Vec<i32>,
     /// Уведомления об отмене/переносе/добавлении занятий.
     pub notify_changes_student: bool,
     pub notify_changes_parent: bool,

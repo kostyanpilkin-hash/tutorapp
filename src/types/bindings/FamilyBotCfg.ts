@@ -4,7 +4,7 @@ export type FamilyBotCfg = {
 /**
  * Оффсеты напоминаний в минутах из {1440,120,60,15}; пусто — выключено.
  */
-remindStudent: Array<bigint>, remindParent: Array<bigint>, 
+remindStudent: Array<number>, remindParent: Array<number>, 
 /**
  * Уведомления об отмене/переносе/добавлении занятий.
  */

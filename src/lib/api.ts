@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Lesson, LessonInput, OverlapInfo, FinanceReport } from "@/types/lesson";
 import type { Student, StudentFinance, StudentInput, StudentSettingsLog, DebtEntry, ActivityLogEntry } from "@/types/student";
-import type { FiredReminderEntry, TgStatus, TgConnectResult, Homework, HomeworkInput, LessonReview, ReviewInput, PaymentTemplate, PaymentTemplateInput } from "@/types/generated";
+import type { FamilyBotCfg, FiredReminderEntry, TgStatus, TgConnectResult, Homework, HomeworkInput, LessonReview, ReviewInput, PaymentTemplate, PaymentTemplateInput } from "@/types/generated";
 import { useToastStore } from "@/stores/toastStore";
 import { queryClient } from "@/lib/queryClient";
 import { keys } from "@/lib/queryKeys";
@@ -239,6 +239,10 @@ export const api = {
   tgChatCode: (role: string, studentId?: string | null) =>
     call(() => invoke<TgChatCode>("tg_chat_code", { role, studentId: studentId ?? null })),
   tgChatRevoke: (chatId: number) => call(() => invoke<void>("tg_chat_revoke", { chatId })),
+  familyBotGet: (studentId: string) =>
+    call(() => invoke<FamilyBotCfg>("family_bot_get_cmd", { studentId })),
+  familyBotSet: (studentId: string, cfg: FamilyBotCfg) =>
+    call(() => invoke<void>("family_bot_set_cmd", { studentId, cfg })),
   resetPhoneKey: () => call(() => invoke<void>("reset_phone_key")),
   setPhoneServer: (enabled: boolean) =>
     call(() => invoke<void>("set_phone_server", { enabled })),

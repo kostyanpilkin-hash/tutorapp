@@ -5,6 +5,7 @@ export * from "./bindings/CurrencyAmount";
 export * from "./bindings/DebtEntry";
 export * from "./bindings/FinanceReport";
 export * from "./bindings/FiredReminderEntry";
+export * from "./bindings/FamilyBotCfg";
 export * from "./bindings/Homework";
 export * from "./bindings/HomeworkInput";
 export * from "./bindings/Lesson";

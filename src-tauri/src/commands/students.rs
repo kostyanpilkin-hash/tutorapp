@@ -705,7 +705,7 @@ mod tests {
 
 // ---------- семейные настройки бота на ученика ----------
 
-const FAMILY_OFFSETS: [i64; 4] = [1440, 120, 60, 15];
+const FAMILY_OFFSETS: [i32; 4] = [1440, 120, 60, 15];
 
 fn family_key(student_id: &str) -> String {
     format!("bot_family_{student_id}")
