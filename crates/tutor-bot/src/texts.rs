@@ -34,6 +34,22 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    pub fn fam_reviews_title(&self) -> &'static str { self.s("⭐ Отзывы о занятиях", "⭐ Lesson reviews", "⭐ Водгукі пра заняткі") }
+    pub fn fam_reviews_empty(&self) -> &'static str { self.s("Отзывов пока нет", "No reviews yet", "Водгукаў пакуль няма") }
+    /// Настроение занятия — те же эмодзи и подписи, что в приложении.
+    pub fn fam_mood(&self, mood: &str) -> &'static str {
+        match mood {
+            "fire" => self.s("🔥 горел", "🔥 on fire", "🔥 гарэў"),
+            "great" => self.s("😄 отлично", "😄 great", "😄 выдатна"),
+            "good" => self.s("🙂 хорошо", "🙂 good", "🙂 добра"),
+            "ok" => self.s("😐 нормально", "😐 okay", "😐 нармальна"),
+            "tired" => self.s("😴 уставший", "😴 tired", "😴 стомлены"),
+            "hard" => self.s("😓 тяжело", "😓 hard", "😓 цяжка"),
+            "down" => self.s("😤 не в духе", "😤 down", "😤 не ў настроі"),
+            "storm" => self.s("🌧️ совсем никак", "🌧️ really rough", "🌧️ зусім ніяк"),
+            _ => "",
+        }
+    }
     pub fn fam_hw_title(&self) -> &'static str { self.s("📚 Домашка", "📚 Homework", "📚 Хатка") }
     pub fn fam_hw_empty(&self) -> &'static str { self.s("Домашки нет — отдыхай 🎉", "No homework — enjoy 🎉", "Хаткі няма — адпачывай 🎉") }
     pub fn fam_hw_due(&self, date: &str) -> String { match self.0 { L::Ru => format!("срок: {date}"), L::En => format!("due: {date}"), L::Be => format!("тэрмін: {date}") } }

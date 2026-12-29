@@ -800,3 +800,42 @@ pub fn fam_hw_message(t: &T, items: &[FamHw], can_mark: bool) -> (String, Option
     };
     (s, markup)
 }
+
+/// Строка отзыва для семейного контура.
+pub struct FamReview {
+    /// Дата занятия (dd.mm).
+    pub date: String,
+    pub mood: Option<String>,
+    pub phrase: Option<String>,
+    pub text: Option<String>,
+}
+
+/// «⭐ Отзывы»: последние отзывы, видимые роли — дата, настроение,
+/// фраза, текст. Видимость отфильтрована ещё на стороне запроса.
+pub fn fam_reviews_message(t: &T, items: &[FamReview]) -> String {
+    if items.is_empty() {
+        return t.fam_reviews_empty().to_string();
+    }
+    let mut s = format!("<b>{}</b>\n", t.fam_reviews_title());
+    for r in items {
+        s.push_str(&format!("\n<b>{}</b>", r.date));
+        if let Some(m) = &r.mood {
+            let label = t.fam_mood(m);
+            if !label.is_empty() {
+                s.push_str(&format!(" · {label}"));
+            }
+        }
+        if let Some(p) = &r.phrase {
+            if !p.is_empty() {
+                s.push_str(&format!("\n{p}"));
+            }
+        }
+        if let Some(txt) = &r.text {
+            if !txt.is_empty() {
+                s.push_str(&format!("\n{txt}"));
+            }
+        }
+        s.push('\n');
+    }
+    s
+}
