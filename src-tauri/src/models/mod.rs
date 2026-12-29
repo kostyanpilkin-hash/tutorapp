@@ -289,6 +289,20 @@ pub struct LessonReview {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/types/bindings/")]
+pub struct FamilyBotCfg {
+    /// Оффсеты напоминаний в минутах из {1440,120,60,15}; пусто — выключено.
+    pub remind_student: Vec<i64>,
+    pub remind_parent: Vec<i64>,
+    /// Уведомления об отмене/переносе/добавлении занятий.
+    pub notify_changes_student: bool,
+    pub notify_changes_parent: bool,
+    /// Напоминания об оплате — напрямую родителю.
+    pub payremind_to_parent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/types/bindings/")]
 pub struct ReviewInput {
     pub lesson_id: String,
     pub lesson_date: String,

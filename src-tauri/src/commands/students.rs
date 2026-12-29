@@ -647,6 +647,43 @@ pub(crate) fn student_finance(conn: &rusqlite::Connection, student_id: &str) -> 
 
 
 #[cfg(test)]
+mod family_tests {
+    fn mem_db() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrations::run(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn family_cfg_roundtrip_and_defaults() {
+        let conn = mem_db();
+        let d = super::family_bot_get(&conn, "s1").unwrap();
+        assert_eq!(d.remind_student, vec![1440, 15]);
+        assert_eq!(d.remind_parent, vec![1440]);
+        assert!(d.notify_changes_student && d.payremind_to_parent);
+
+        let mut cfg = d.clone();
+        cfg.remind_parent = vec![];
+        cfg.notify_changes_parent = false;
+        super::family_bot_set(&conn, "s1", &cfg).unwrap();
+        let back = super::family_bot_get(&conn, "s1").unwrap();
+        assert!(back.remind_parent.is_empty());
+        assert!(!back.notify_changes_parent);
+        assert_eq!(back.remind_student, vec![1440, 15]);
+    }
+
+    #[test]
+    fn family_cfg_rejects_unknown_offsets() {
+        let conn = mem_db();
+        let mut bad = super::family_default();
+        bad.remind_student = vec![30];
+        assert!(super::family_bot_set(&conn, "s1", &bad).is_err());
+        bad.remind_student = vec![120, 60];
+        assert!(super::family_bot_set(&conn, "s1", &bad).is_ok());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::validate_reminder_rule;
 
@@ -664,4 +701,65 @@ mod tests {
         assert!(validate_reminder_rule("monthly", 24, None, None).is_err());
         assert!(validate_reminder_rule("nonsense", 24, None, None).is_err());
     }
+}
+
+// ---------- семейные настройки бота на ученика ----------
+
+const FAMILY_OFFSETS: [i64; 4] = [1440, 120, 60, 15];
+
+fn family_key(student_id: &str) -> String {
+    format!("bot_family_{student_id}")
+}
+
+fn family_default() -> crate::models::FamilyBotCfg {
+    crate::models::FamilyBotCfg {
+        remind_student: vec![1440, 15],
+        remind_parent: vec![1440],
+        notify_changes_student: true,
+        notify_changes_parent: true,
+        payremind_to_parent: true,
+    }
+}
+
+fn family_validate(cfg: &crate::models::FamilyBotCfg) -> Result<(), String> {
+    for off in cfg.remind_student.iter().chain(cfg.remind_parent.iter()) {
+        if !FAMILY_OFFSETS.contains(off) {
+            return Err(format!("Недопустимый оффсет напоминания: {off}"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn family_bot_get(conn: &rusqlite::Connection, student_id: &str) -> Result<crate::models::FamilyBotCfg, String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![family_key(student_id)],
+            |r| r.get(0),
+        )
+        .ok();
+    match raw {
+        None => Ok(family_default()),
+        Some(v) => serde_json::from_str(&v).map_err(|e| e.to_string()),
+    }
+}
+
+pub(crate) fn family_bot_set(conn: &rusqlite::Connection, student_id: &str, cfg: &crate::models::FamilyBotCfg) -> Result<(), String> {
+    family_validate(cfg)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+        params![family_key(student_id), serde_json::to_string(cfg).map_err(|e| e.to_string())?],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn family_bot_get_cmd(state: tauri::State<AppState>, student_id: String) -> Result<crate::models::FamilyBotCfg, String> {
+    state.pool.with_conn(|conn| family_bot_get(conn, &student_id))
+}
+
+#[tauri::command]
+pub fn family_bot_set_cmd(state: tauri::State<AppState>, student_id: String, cfg: crate::models::FamilyBotCfg) -> Result<(), String> {
+    state.pool.with_conn(|conn| family_bot_set(conn, &student_id, &cfg))
 }

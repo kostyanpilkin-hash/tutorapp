@@ -88,6 +88,8 @@ pub fn run() {
             update_student,
             archive_student,
             pick_student_photo,
+            family_bot_get_cmd,
+            family_bot_set_cmd,
             remove_student_photo,
             get_student_lessons,
             get_student_finance,
