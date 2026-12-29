@@ -30,6 +30,14 @@ impl T {
         match self.0 { L::Ru => ru, L::En => en, L::Be => be }
     }
     pub fn welcome(&self) -> &'static str { self.s("Привет! Это бот TutorApp. Введите код из настроек приложения, чтобы привязать бот.", "Hi! This is the TutorApp bot. Enter the code from the app settings to link.", "Прывітанне! Гэта бот TutorApp. Увядзіце код з налад праграмы, каб прывязаць бот.") }
+    // ---------- семейный контур (ученик/родитель) ----------
+    pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
+    pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
+    pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    pub fn m_schedule(&self) -> &'static str { self.s("📅 Расписание", "📅 Schedule", "📅 Расклад") }
+    pub fn m_homework(&self) -> &'static str { self.s("📚 Домашка", "📚 Homework", "📚 Хатка") }
+    pub fn m_reviews(&self) -> &'static str { self.s("⭐ Отзывы", "⭐ Reviews", "⭐ Водгукі") }
+    pub fn m_payments(&self) -> &'static str { self.s("💳 Оплаты", "💳 Payments", "💳 Аплаты") }
     pub fn code_ok(&self) -> &'static str { self.s("Бот привязан ✅", "Bot linked ✅", "Бот прывязаны ✅") }
     pub fn code_bad(&self) -> &'static str { self.s("Неверный или устаревший код.", "Invalid or expired code.", "Няслушны або састарэлы код.") }
     pub fn no_access(&self) -> &'static str { self.s("Бот не привязан. Откройте Настройки → Telegram-бот в приложении.", "Bot is not linked. Open Settings → Telegram bot in the app.", "Бот не прывязаны. Адкрыйце Налады → Telegram-бот у праграме.") }

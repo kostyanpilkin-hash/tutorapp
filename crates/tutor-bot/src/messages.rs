@@ -31,6 +31,29 @@ pub fn texts_for(language: Option<String>) -> T {
 
 // ---------- reply keyboard ----------
 
+/// Выбор языка после привязки — одно сообщение на трёх языках,
+/// callback `fam:lang:<code>`.
+pub fn lang_pick_markup() -> Value {
+    json!({ "inline_keyboard": [[
+        { "text": "Русский", "callback_data": "fam:lang:ru" },
+        { "text": "Беларуская", "callback_data": "fam:lang:be" },
+        { "text": "English", "callback_data": "fam:lang:en" },
+    ]] })
+}
+
+/// Меню ученика (3 кнопки) и родителя (те же + оплаты).
+pub fn family_keyboard(t: &T, role: &str) -> Value {
+    let mut rows = vec![json!([
+        { "text": t.m_schedule() },
+        { "text": t.m_homework() },
+        { "text": t.m_reviews() },
+    ])];
+    if role == "parent" {
+        rows.push(json!([{ "text": t.m_payments() }]));
+    }
+    json!({ "keyboard": rows, "resize_keyboard": true })
+}
+
 pub fn reply_keyboard(t: &T) -> Value {
     json!({
         "keyboard": [
