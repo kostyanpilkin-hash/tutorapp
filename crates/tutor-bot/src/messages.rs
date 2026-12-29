@@ -861,3 +861,23 @@ pub fn fam_pay_message(t: &T, debt: &[(f64, String)], debt_lessons: i64, prepaid
     }
     s
 }
+
+/// Семейное напоминание: заголовок «через N» + строка занятия и ссылка.
+/// Без цен, предметов и имён — семье чужие регалии не нужны.
+pub fn fam_reminder_text(t: &T, o: &Occ, tz: chrono_tz::Tz, minutes_before: i64) -> String {
+    let local = o.start_utc.with_timezone(&tz);
+    let mut s = format!(
+        "<b>🔔 {}</b>\n{} ({}) {} — {}",
+        t.reminder_title(minutes_before / 60, minutes_before % 60),
+        local.format("%d.%m"),
+        weekday_name(t, local.date_naive()),
+        local.format("%H:%M"),
+        t.fam_min(o.duration_minutes),
+    );
+    if let Some(link) = &o.link {
+        if !link.is_empty() {
+            s.push_str(&format!("\n🔗 {link}"));
+        }
+    }
+    s
+}

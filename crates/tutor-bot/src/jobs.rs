@@ -35,6 +35,16 @@ use tutor_core::Occ;
 
 /// A student's payment-reminder rule as stored on the student row.
 /// Only the automatable modes reach the store — «off»/«manual» never do.
+/// Семейная цель напоминаний: привязанный чат ученика/родителя с его
+/// набором оффсетов. Пустой offsets = напоминания выключены.
+pub struct FamilyTarget {
+    pub chat_id: i64,
+    pub role: String,
+    pub student_id: String,
+    pub lang: String,
+    pub offsets: Vec<i64>,
+}
+
 pub struct PayRule {
     pub student_id: String,
     pub mode: String,
@@ -85,6 +95,16 @@ pub trait JobsStore {
     /// buttons nobody could honor.
     fn write_actions(&self) -> bool {
         true
+    }
+    /// Семейные чаты с настроенными напоминаниями. На десктопе и хостах
+    /// без реестра — пусто (семья живёт только в облачном боте).
+    fn family_targets(&self) -> Vec<FamilyTarget> {
+        Vec::new()
+    }
+    /// row_id занятий ученика (родительские строки серий включены) —
+    /// фильтр семейных напоминаний.
+    fn student_lesson_rows(&self, _student_id: &str) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -158,6 +178,32 @@ pub async fn tick<S: JobsStore>(bot: &Bot, store: S, tz: chrono_tz::Tz, now: chr
         };
         let text = messages::reminder_text(&t, o, tz, &fields, m);
         let _ = bot.send(chat, &text, markup, false).await;
+    }
+
+    // ---------- family reminders ----------
+    // Те же оффсеты и тихие часы, что у владельца, но per-target:
+    // чужой тихий час не глушит чужое напоминание.
+    let fam_quiet = quiet_now(&store, tz, now);
+    for target in store.family_targets() {
+        if target.offsets.is_empty() || fam_quiet {
+            continue;
+        }
+        let ft = texts::T(texts::lang(&target.lang));
+        let rows: std::collections::HashSet<String> =
+            store.student_lesson_rows(&target.student_id).into_iter().collect();
+        let mine: Vec<Occ> = occs
+            .iter()
+            .filter(|o| rows.contains(&o.row_id))
+            .cloned()
+            .collect();
+        for (o, m) in due_reminders(&mine, &target.offsets, now) {
+            let key = format!("famrem:{}:{}:{}:{}", target.chat_id, o.id, o.start, m);
+            if !store.sent_mark(&key)? {
+                continue;
+            }
+            let text = messages::fam_reminder_text(&ft, o, tz, m);
+            let _ = bot.send(target.chat_id, &text, None, false).await;
+        }
     }
 
     // ---------- morning digest (tg_digest_time "HH:MM", "" = off; quiet hours apply) ----------
