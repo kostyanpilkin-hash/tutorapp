@@ -839,3 +839,25 @@ pub fn fam_reviews_message(t: &T, items: &[FamReview]) -> String {
     }
     s
 }
+
+/// «💳 Оплаты» для родителя: текущий долг и/или остаток предоплаты.
+/// `debt` — (сумма, валюта) по неоплаченным занятиям ученика,
+/// `debt_lessons` — их число; `prepaid` — остаток оплаченных вперёд.
+pub fn fam_pay_message(t: &T, debt: &[(f64, String)], debt_lessons: i64, prepaid: i64) -> String {
+    if debt.is_empty() && prepaid <= 0 {
+        return format!("{}\n{}", t.fam_pay_title(), t.fam_pay_clean());
+    }
+    let mut s = format!("<b>{}</b>\n", t.fam_pay_title());
+    if !debt.is_empty() {
+        let sums = debt
+            .iter()
+            .map(|(v, c)| format!("{} {}", v, c))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        s.push_str(&format!("\n{}\n", t.fam_pay_debt(&sums, debt_lessons)));
+    }
+    if prepaid > 0 {
+        s.push_str(&format!("\n{}\n", t.fam_pay_prepaid(prepaid)));
+    }
+    s
+}

@@ -34,6 +34,24 @@ impl T {
     pub fn fam_student_welcome(&self) -> &'static str { self.s("Приглашение принято! Твоё меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Тваё меню 👇") }
     pub fn fam_parent_welcome(&self) -> &'static str { self.s("Приглашение принято! Ваше меню 👇", "Invite accepted! Your menu 👇", "Запрашэнне прынята! Вашае меню 👇") }
     pub fn fam_lang_ok(&self) -> &'static str { self.s("Язык: русский", "Language: English", "Мова: беларуская") }
+    pub fn fam_pay_title(&self) -> &'static str { self.s("💳 Оплаты", "💳 Payments", "💳 Аплаты") }
+    pub fn fam_pay_clean(&self) -> &'static str { self.s("Всё оплачено ✅", "All paid ✅", "Усё аплачана ✅") }
+    /// «К оплате: 120 USD за 4 занятия» — сумма уже отформатирована.
+    pub fn fam_pay_debt(&self, sums: &str, n: i64) -> String {
+        match self.0 {
+            L::Ru => format!("К оплате: {sums} за {n} {}", slav(n, "занятие", "занятия", "занятий")),
+            L::En => format!("Due: {sums} for {n} {}", if n == 1 { "lesson" } else { "lessons" }),
+            L::Be => format!("Да аплаты: {sums} за {n} {}", slav(n, "занятак", "заняткі", "заняткаў")),
+        }
+    }
+    /// Остаток предоплаты: «Оплачено вперёд — осталось 3 занятия».
+    pub fn fam_pay_prepaid(&self, n: i64) -> String {
+        match self.0 {
+            L::Ru => format!("Оплачено вперёд — осталось {n} {}", slav(n, "занятие", "занятия", "занятий")),
+            L::En => format!("Prepaid — {n} {} left", if n == 1 { "lesson" } else { "lessons" }),
+            L::Be => format!("Аплачана наперад — засталося {n} {}", slav(n, "занятак", "заняткі", "заняткаў")),
+        }
+    }
     pub fn fam_reviews_title(&self) -> &'static str { self.s("⭐ Отзывы о занятиях", "⭐ Lesson reviews", "⭐ Водгукі пра заняткі") }
     pub fn fam_reviews_empty(&self) -> &'static str { self.s("Отзывов пока нет", "No reviews yet", "Водгукаў пакуль няма") }
     /// Настроение занятия — те же эмодзи и подписи, что в приложении.
